@@ -204,17 +204,6 @@ public sealed class NodeWallet : IDisposable
 		return new WalletSnapshot(Money.Zero, 0, height, chain, $"node at height {height} on {chain}");
 	}
 
-	/// <summary>Private keys for every key we own, decrypted with the wallet password.</summary>
-	private IEnumerable<BitcoinSecret> OwnSecrets()
-	{
-		ExtKey master = _keys.GetMasterExtKey(_password);
-		foreach (HdPubKey key in _keys.GetKeys())
-		{
-			ExtKey derived = master.Derive(key.FullKeyPath);
-			yield return new BitcoinSecret(derived.PrivateKey, _network);
-		}
-	}
-
 	/// <summary>
 	/// Builds and signs a transaction spending our coins to <paramref name="destination"/>.
 	/// Throws if the wallet cannot cover amount + fee; it never guesses or substitutes funds.
@@ -236,7 +225,22 @@ public sealed class NodeWallet : IDisposable
 
 		var builder = _network.CreateTransactionBuilder();
 		builder.AddCoins(coins.Select(c => new Coin(c.TxId, c.VOut, c.Amount, c.ScriptPubKey)));
-		builder.AddKeys(OwnSecrets().Select(k => (ISecret)k).ToArray());
+
+		// Wasabi's own key lookup: it selects the keys whose scripts are actually being spent
+		// (external or change, segwit or taproot) and derives them from the decrypted master key.
+		// Hand-rolling this is exactly how you sign with the wrong key and get a witness that
+		// does not match the output — the node rejects it with 'witness program hash mismatch'.
+		ISecret[] secrets = _keys
+			.GetSecrets(_password, coins.Select(c => c.ScriptPubKey).ToArray())
+			.Cast<ISecret>()
+			.ToArray();
+
+		if (secrets.Length == 0)
+		{
+			throw new InvalidOperationException("None of the coins belong to this wallet's keys.");
+		}
+
+		builder.AddKeys(secrets);
 
 		HdPubKey changeKey = _keys.GetNextReceiveKey(LabelsArray.Empty, ScriptPubKeyType.Segwit);
 		Script change = changeKey.P2wpkhScript;
