@@ -22,7 +22,7 @@ namespace Wasabi.Android;
 /// exit check passes, and "paused" if the gate closes.
 /// </para>
 /// </summary>
-[Service(Exported = false, ForegroundServiceType = Android.Content.PM.ForegroundService.TypeDataSync)]
+[Service(Exported = false, ForegroundServiceType = global::Android.Content.PM.ForegroundService.TypeDataSync)]
 public sealed class TorForegroundService : Service
 {
 	public const string ChannelId = "wasabi.tor";

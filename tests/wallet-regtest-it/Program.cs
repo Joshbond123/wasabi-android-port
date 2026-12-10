@@ -21,6 +21,20 @@ public static class Program
 
 	public static async Task<int> Main()
 	{
+		try
+		{
+			return await RunAsync().ConfigureAwait(false);
+		}
+		catch (Exception ex)
+		{
+			Console.WriteLine($"FATAL: {ex.GetType().Name}: {ex.Message}");
+			Console.WriteLine("WASABI_WALLET FAIL");
+			return 1;
+		}
+	}
+
+	private static async Task<int> RunAsync()
+	{
 		string socks = Env("TOR_SOCKS", "socks5://127.0.0.1:19050");
 		string host = Env("RPC_HOST", "");
 		string portText = Env("RPC_PORT", "18443");
@@ -45,6 +59,21 @@ public static class Program
 		Check("Tor SOCKS5 reachable", gate.State == TorGateState.Connected);
 
 		RPCClient rpc = TorRpcClientFactory.CreateRaw(endpoint, Network.RegTest, gate, socksUri);
+
+		// The onion service may still be publishing; a fresh circuit can take a while on first use.
+		rpc.HttpClient.Timeout = TimeSpan.FromMinutes(2);
+		for (int attempt = 1; attempt <= 20; attempt++)
+		{
+			RPCResponse warmup = await rpc.SendCommandAsync("getblockchaininfo", CancellationToken.None).ConfigureAwait(false);
+			if (warmup.Error is null)
+			{
+				Console.WriteLine($"warm-up     : ok on attempt {attempt}");
+				break;
+			}
+
+			await Task.Delay(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+		}
+
 		string walletDir = Path.Combine(Path.GetTempPath(), "wasabi-wallet-it");
 		if (Directory.Exists(walletDir))
 		{
