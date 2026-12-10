@@ -96,7 +96,7 @@ public sealed class MainActivity : Activity
 		foreach (string name in order)
 		{
 			var button = new Button(this) { Text = name };
-			button.SetTextSize(Android.Util.ComplexUnitType.Sp, 11f);
+			button.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 11f);
 			button.Click += (_, _) => ShowScreen(name);
 			_navBar.AddView(button);
 		}
@@ -204,7 +204,7 @@ public sealed class MainActivity : Activity
 			"It is asked for again to sign a payment, so it stays only in memory.",
 			11f));
 
-		_passwordInput = new EditText(this) { InputType = Android.Text.InputTypes.ClassText | Android.Text.InputTypes.TextVariationPassword };
+		_passwordInput = new EditText(this) { InputType = global::Android.Text.InputTypes.ClassText | global::Android.Text.InputTypes.TextVariationPassword };
 		_passwordInput.Hint = "password";
 		layout.AddView(_passwordInput);
 
@@ -328,7 +328,7 @@ public sealed class MainActivity : Activity
 			string address = wallet.GetReceiveAddress();
 			_receiveText.Text = address;
 			var clipboard = (ClipboardManager?)GetSystemService(ClipboardService);
-			clipboard?.SetPrimaryClip(ClipData.NewPlainText("address", address));
+			clipboard!.PrimaryClip = ClipData.NewPlainText("address", address);
 
 			// Address is not a secret, but leaving it on the clipboard is a habit worth breaking;
 			// the caller is told rather than silently protected.
@@ -357,7 +357,7 @@ public sealed class MainActivity : Activity
 		_sendAddress = new EditText(this) { Hint = "destination address" };
 		layout.AddView(_sendAddress);
 
-		_sendAmount = new EditText(this) { Hint = "amount in BTC", InputType = Android.Text.InputTypes.ClassNumber | Android.Text.InputTypes.NumberFlagDecimal };
+		_sendAmount = new EditText(this) { Hint = "amount in BTC", InputType = global::Android.Text.InputTypes.ClassNumber | global::Android.Text.InputTypes.NumberFlagDecimal };
 		layout.AddView(_sendAmount);
 
 		var prepare = new Button(this) { Text = "Prepare (sign locally)" };
@@ -492,7 +492,7 @@ public sealed class MainActivity : Activity
 
 		_networkSpinner = new Spinner(this);
 		var networks = new[] { "TestNet4", "TestNet", "RegTest", "MainNet" };
-		_networkSpinner.Adapter = new ArrayAdapter<string>(this, Android.Resource.Layout.SimpleSpinnerItem, networks);
+		_networkSpinner.Adapter = new ArrayAdapter<string>(this, global::Android.Resource.Layout.SimpleSpinnerItem, networks);
 		int index = Array.IndexOf(networks, WalletRuntime.Config.Network);
 		_networkSpinner.SetSelection(index >= 0 ? index : 0);
 		layout.AddView(_networkSpinner);
@@ -501,11 +501,11 @@ public sealed class MainActivity : Activity
 		_nodeHost.Text = WalletRuntime.Config.NodeHost;
 		layout.AddView(_nodeHost);
 
-		_nodePort = new EditText(this) { Hint = "RPC port", InputType = Android.Text.InputTypes.ClassNumber };
+		_nodePort = new EditText(this) { Hint = "RPC port", InputType = global::Android.Text.InputTypes.ClassNumber };
 		_nodePort.Text = WalletRuntime.Config.NodePort.ToString();
 		layout.AddView(_nodePort);
 
-		_nodeCredential = new EditText(this) { Hint = "user:password or __cookie__:value", InputType = Android.Text.InputTypes.ClassText | Android.Text.InputTypes.TextVariationPassword };
+		_nodeCredential = new EditText(this) { Hint = "user:password or __cookie__:value", InputType = global::Android.Text.InputTypes.ClassText | global::Android.Text.InputTypes.TextVariationPassword };
 		_nodeCredential.Text = WalletRuntime.Config.NodeCredential;
 		layout.AddView(_nodeCredential);
 
