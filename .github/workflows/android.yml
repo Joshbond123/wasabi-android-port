@@ -45,7 +45,7 @@ jobs:
           dotnet workload list
 
       - name: Fetch genuine upstream Wasabi (pinned commit)
-        run: ./scripts/fetch-upstream.sh
+        run: bash ./scripts/fetch-upstream.sh
 
       - name: Cache NuGet
         uses: actions/cache@v4
