@@ -38,7 +38,6 @@ public sealed record AppConfig
 		"mainnet" => 8332,
 		"testnet" => 18332,
 		"testnet4" => 48332,
-		"signet" => 38332,
 		"regtest" => 18443,
 		_ => 48332,
 	};

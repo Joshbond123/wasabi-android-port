@@ -491,7 +491,7 @@ public sealed class MainActivity : Activity
 			11f));
 
 		_networkSpinner = new Spinner(this);
-		var networks = new[] { "TestNet4", "Signet", "TestNet", "RegTest", "MainNet" };
+		var networks = new[] { "TestNet4", "TestNet", "RegTest", "MainNet" };
 		_networkSpinner.Adapter = new ArrayAdapter<string>(this, Android.Resource.Layout.SimpleSpinnerItem, networks);
 		int index = Array.IndexOf(networks, WalletRuntime.Config.Network);
 		_networkSpinner.SetSelection(index >= 0 ? index : 0);

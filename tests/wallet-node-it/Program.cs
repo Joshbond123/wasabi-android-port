@@ -40,7 +40,6 @@ public static class Program
 		Network network = networkName.ToLowerInvariant() switch
 		{
 			"regtest" => Network.RegTest,
-			"signet" => Network.Signet,
 			"testnet" => Network.TestNet,
 			_ => throw new ArgumentException($"unsupported network {networkName}"),
 		};

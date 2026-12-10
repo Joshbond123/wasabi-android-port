@@ -168,7 +168,6 @@ public static class WalletRuntime
 		"mainnet" => Network.Main,
 		"testnet" => Network.TestNet,
 		"testnet4" => Network.TestNet4,
-		"signet" => Network.Signet,
 		"regtest" => Network.RegTest,
 		_ => Network.TestNet4,
 	};

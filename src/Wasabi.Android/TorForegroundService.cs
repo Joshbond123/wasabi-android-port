@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Android.App;
 using Android.Content;
+using Android.Content.PM;
 using Android.OS;
 using Android.Util;
 using Wasabi.Port.Policy;
@@ -23,8 +24,7 @@ namespace Wasabi.Android;
 [Service(
 	Name = "io.wasabiwallet.android.TorForegroundService",
 	ForegroundServiceType = ForegroundService.TypeDataSync,
-	Exported = false,
-	StopWithTask = false)]
+	Exported = false)]
 public sealed class TorForegroundService : Service
 {
 	public const string ActionStart = "io.wasabiwallet.android.action.TOR_START";
