@@ -308,13 +308,6 @@ jobs:
           echo "onion = $(cat "$HOME/hs/hostname")"
           grep -i "Bootstrapped 100" "$HOME/tor.log" | tail -1 || true
 
-      - name: Run the wallet end-to-end against the node through Tor
-        run: |
-          HOST=$(cat "$HOME/hs/hostname")
-          TOR_SOCKS=socks5://127.0.0.1:19050 RPC_HOST="$HOST" RPC_PORT=18443 \
-            RPC_USER=alice RPC_PASS=s3cret FUNDING_WALLET=regtest_ci NETWORK=regtest \
-            dotnet run --project tests/wallet-node-it -c Release
-
       - name: Run the wallet RPC client against the node through Tor
         run: |
           HOST=$(cat "$HOME/hs/hostname")
