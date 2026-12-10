@@ -257,20 +257,25 @@ jobs:
           mkdir -p "$HOME/hs"
           chmod 700 "$HOME/hs"
           {
-            echo "SocksPort 9050"
+            echo "SocksPort 19050"
             echo "HiddenServiceDir $HOME/hs"
             echo "HiddenServicePort 18443 127.0.0.1:18443"
             echo "Log notice file $HOME/tor.log"
           } > "$HOME/torrc"
           tor -f "$HOME/torrc" &
-          for i in $(seq 1 90); do [ -s "$HOME/hs/hostname" ] && break; sleep 1; done
+          for i in $(seq 1 120); do [ -s "$HOME/hs/hostname" ] && break; sleep 1; done
+          if [ ! -s "$HOME/hs/hostname" ]; then
+            echo "tor never published the onion service; its log follows"
+            tail -30 "$HOME/tor.log" || true
+            exit 1
+          fi
           echo "onion = $(cat "$HOME/hs/hostname")"
-          grep -i "Bootstrapped 100" "$HOME/tor.log" | tail -1
+          grep -i "Bootstrapped 100" "$HOME/tor.log" | tail -1 || true
 
       - name: Run the wallet RPC client against the node through Tor
         run: |
           HOST=$(cat "$HOME/hs/hostname")
-          TOR_SOCKS=socks5://127.0.0.1:9050 RPC_HOST="$HOST" RPC_PORT=18443 \
+          TOR_SOCKS=socks5://127.0.0.1:19050 RPC_HOST="$HOST" RPC_PORT=18443 \
             RPC_USER=alice RPC_PASS=s3cret \
             dotnet run --project tests/rpc-tor-it -c Release
 
