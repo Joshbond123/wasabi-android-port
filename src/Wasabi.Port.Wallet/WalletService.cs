@@ -144,7 +144,7 @@ public sealed class WalletService : IDisposable
 
 		string detail = string.Format(
 			CultureInfo.InvariantCulture,
-			"{utxos.Count} UTXO(s) as reported by the node: {confirmed} BTC confirmed, {pending} BTC unconfirmed",
+			"{0} UTXO(s) as reported by the node: {1} BTC confirmed, {2} BTC unconfirmed",
 			utxos.Count,
 			confirmed,
 			pending);
