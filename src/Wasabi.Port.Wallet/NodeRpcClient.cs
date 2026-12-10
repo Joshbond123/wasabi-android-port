@@ -125,13 +125,16 @@ public sealed class NodeRpcClient : IDisposable
 	{
 		string withChecksum = await GetDescriptorWithChecksumAsync(descriptor).ConfigureAwait(false);
 
+		// Bitcoin Core refuses a label together with a range ("Ranged descriptors should not have
+		// a label"), so the label is only carried for descriptive purposes elsewhere.
+		_ = label;
+
 		var request = new JObject
 		{
 			["desc"] = withChecksum,
 			["active"] = true,
 			["timestamp"] = "now",
 			["internal"] = internalDescriptor,
-			["label"] = label,
 			["range"] = new JArray(0, range),
 		};
 

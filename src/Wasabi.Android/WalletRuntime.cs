@@ -70,7 +70,7 @@ public static class WalletRuntime
 		{
 			if (Tor.Gate.State == TorGateState.Connected)
 			{
-				return new TorStartResult(true, Tor.Gate.State, null, "already running", Tor.TorBinaryPath);
+				return new TorStartResult(true, Tor.Gate.State, Tor.LastExitIp, "already running", Tor.TorBinaryPath);
 			}
 
 			TorStartResult result = await Tor.StartAsync(cancellationToken).ConfigureAwait(false);

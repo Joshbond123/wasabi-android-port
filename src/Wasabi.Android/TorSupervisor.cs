@@ -71,6 +71,9 @@ public sealed class TorSupervisor
 
 	public int TorPid { get; private set; }
 
+	/// <summary>Exit that was verified as Tor, kept for the service and later screens.</summary>
+	public string? LastExitIp { get; private set; }
+
 	public string DataDirectory => System.IO.Path.Combine(_filesDir, "tordata2");
 
 	/// <summary>
@@ -139,6 +142,8 @@ public sealed class TorSupervisor
 			Gate.MarkUnavailable($"Tor exit verification failed: {detail}");
 			return new TorStartResult(false, Gate.State, exitIp, detail, TorBinaryPath);
 		}
+
+		LastExitIp = exitIp;
 
 		// 5. Only now open the real gate.
 		TorGateState opened = await Gate.TryOpenAsync(cancellationToken).ConfigureAwait(false);

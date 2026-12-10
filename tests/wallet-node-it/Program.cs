@@ -64,9 +64,18 @@ public static class Program
 		string walletPath = Path.Combine(Path.GetTempPath(), $"wasabi-it-{Guid.NewGuid():N}.json");
 		const string password = "correct horse battery staple";
 
-		using WalletService wallet = await WalletService
-			.CreateAsync(walletPath, password, network, endpoint, gate, socksUri, "wasabi-it", CancellationToken.None)
-			.ConfigureAwait(false);
+		WalletService wallet;
+		try
+		{
+			wallet = await WalletService
+				.CreateAsync(walletPath, password, network, endpoint, gate, socksUri, "wasabi-it", CancellationToken.None)
+				.ConfigureAwait(false);
+		}
+		catch (Exception ex)
+		{
+			Console.WriteLine($"FAIL: could not create the wallet: {ex.GetType().Name}: {ex.Message}");
+			return 1;
+		}
 
 		Console.WriteLine($"wallet   : {walletPath}");
 		Console.WriteLine($"fingerpt : {wallet.Fingerprint}");
