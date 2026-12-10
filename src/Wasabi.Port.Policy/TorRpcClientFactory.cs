@@ -101,6 +101,9 @@ public static class TorRpcClientFactory
 			.Create(TorMode.Enabled, socksProxyUri, gate)
 			.CreateClient("bitcoin-rpc");
 
+		// Tor circuits can take a while; the default 100 s makes a dead node feel like a hang.
+		rpcClient.HttpClient.Timeout = TimeSpan.FromSeconds(45);
+
 		return new RpcClientBase(rpcClient);
 	}
 
@@ -137,9 +140,23 @@ public static class TorRpcClientFactory
 
 			return new NodeProbeResult(true, chain, blocks, headers, progress, ibd, detail);
 		}
-		catch (OperationCanceledException)
+		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 		{
+			// The caller asked us to stop: propagate.
 			throw;
+		}
+		catch (TaskCanceledException ex)
+		{
+			// HttpClient.Timeout elapsed. Over Tor this happens when a circuit or the onion
+			// service is not ready yet, so it must be a retryable result, not an exception.
+			return new NodeProbeResult(
+				Ok: false,
+				Chain: "unreachable",
+				Blocks: -1,
+				Headers: -1,
+				VerificationProgress: 0,
+				InitialBlockDownload: false,
+				Detail: $"timed out talking to the node over Tor ({ex.Message})");
 		}
 		catch (Exception ex) when (ex is not ClearnetBlockedException)
 		{

@@ -282,6 +282,13 @@ public static class Program
 				}
 			}
 
+			// Some HTTP stacks hold the body back until the server says "continue".
+			if (text.Contains("100-continue", StringComparison.OrdinalIgnoreCase))
+			{
+				await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 100 Continue\r\n\r\n"));
+				await stream.FlushAsync();
+			}
+
 			string body = "";
 			if (contentLength > 0)
 			{
