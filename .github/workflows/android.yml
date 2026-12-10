@@ -122,25 +122,21 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim -accel on
+          # NOTE: this action executes each line in its own shell, so no variable may
+          # cross a line boundary. Keep every command self-contained.
           script: |
-            set -euo pipefail
-            APK=$(ls apk/*x64*.apk | head -1)
-            echo "Installing $APK"
-            adb install -r "$APK"
+            adb install -r "$(ls apk/*x64*.apk | head -1)"
             adb shell pm list packages | grep io.wasabiwallet.android
             adb shell am start -n io.wasabiwallet.android/io.wasabiwallet.android.MainActivity
-            echo "Waiting for diagnostics…"
-            for i in $(seq 1 30); do
-              sleep 2
-              if adb logcat -d -s WasabiSelfTest | grep -q "WASABI_POLICY"; then break; fi
-            done
-            adb logcat -d -s WasabiSelfTest > selftest.log || true
+            sleep 40
+            adb logcat -d -s "WasabiSelfTest:*" > selftest.log || true
+            adb logcat -d > full-logcat.txt || true
             echo "----- on-device self-test output -----"
             cat selftest.log
             echo "-------------------------------------"
             grep -q "WASABI_SELFTEST OK" selftest.log
             grep -q "WASABI_POLICY OK" selftest.log
-            adb shell dumpsys package io.wasabiwallet.android | grep -E "versionName|requested permissions|ACCESS_NETWORK_STATE|INTERNET" || true
+            adb shell dumpsys package io.wasabiwallet.android | grep -E "versionName|INTERNET|ACCESS_NETWORK_STATE"
             adb exec-out screencap -p > device-screen.png || true
 
       - uses: actions/upload-artifact@v4
@@ -149,5 +145,6 @@ jobs:
           name: emulator-evidence
           path: |
             selftest.log
+            full-logcat.txt
             device-screen.png
           if-no-files-found: warn
