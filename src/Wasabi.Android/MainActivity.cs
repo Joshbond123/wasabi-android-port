@@ -32,6 +32,9 @@ public sealed class MainActivity : Activity
 
 	private TextView _torStateLabel = null!;
 	private TextView _details = null!;
+	private TextView _bridgeState = null!;
+	private EditText _bridgeInput = null!;
+	private CheckBox _useBridges = null!;
 	private TorSupervisor _tor = null!;
 
 	protected override void OnCreate(Bundle? savedInstanceState)
@@ -60,6 +63,37 @@ public sealed class MainActivity : Activity
 		runButton.Click += (_, _) => RunDiagnostics();
 		layout.AddView(runButton);
 
+		// --- Tor bridge (pluggable transport) settings -----------------------------------
+		var bridgeHeader = new TextView(this) { TextSize = 16f };
+		bridgeHeader.SetPadding(0, 40, 0, 8);
+		bridgeHeader.Text = "Tor bridges (obfs4)";
+		layout.AddView(bridgeHeader);
+
+		var bridgeNote = new TextView(this) { TextSize = 11f };
+		bridgeNote.Text =
+			"Without bridges, your network can tell that this app speaks Tor. With an obfs4 " +
+			"bridge, the connection no longer looks like Tor on the wire. Bridges do not make " +
+			"you invisible: see docs/06-anonymity-boundary.md. Get bridge lines from " +
+			"bridges.torproject.org or by emailing bridges@torproject.org.";
+		layout.AddView(bridgeNote);
+
+		_useBridges = new CheckBox(this) { Text = "Use bridges (obfs4)" };
+		layout.AddView(_useBridges);
+
+		_bridgeInput = new EditText(this) { TextSize = 11f };
+		_bridgeInput.Hint = "obfs4 <ip>:<port> <fingerprint> cert=<...> iat-mode=0";
+		_bridgeInput.SetLines(3);
+		layout.AddView(_bridgeInput);
+
+		var saveBridges = new Button(this);
+		saveBridges.Text = "Save bridges and restart Tor";
+		saveBridges.Click += (_, _) => SaveBridgesAndRestart();
+		layout.AddView(saveBridges);
+
+		_bridgeState = new TextView(this) { TextSize = 11f };
+		_bridgeState.SetPadding(0, 8, 0, 0);
+		layout.AddView(_bridgeState);
+
 		_details = new TextView(this) { TextSize = 12f };
 		_details.SetPadding(0, 32, 0, 0);
 		layout.AddView(_details);
@@ -68,7 +102,34 @@ public sealed class MainActivity : Activity
 		scroll.AddView(layout);
 		SetContentView(scroll);
 
+		LoadBridgeSettings();
 		RenderTorState();
+		RunDiagnostics();
+	}
+
+	private void LoadBridgeSettings()
+	{
+		BridgeOptions options = BridgeSettingsStore.Load(this);
+		_useBridges.Checked = options.UseBridges;
+		_bridgeInput.Text = string.Join("\n", options.BridgeLines);
+		RenderBridgeState(options);
+	}
+
+	private void RenderBridgeState(BridgeOptions options)
+		=> _bridgeState.Text = $"mode: {options.Describe()} · obfs4 transport packaged: {(_tor.HasTransport ? "yes" : "no")}";
+
+	private void SaveBridgesAndRestart()
+	{
+		var options = new BridgeOptions
+		{
+			UseBridges = _useBridges.Checked,
+			BridgeLines = (_bridgeInput.Text ?? string.Empty)
+				.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+		};
+
+		BridgeSettingsStore.Save(this, options);
+		RenderBridgeState(options);
+		_tor.Bridges = options;
 		RunDiagnostics();
 	}
 
@@ -87,6 +148,15 @@ public sealed class MainActivity : Activity
 			Log.Info(LogTag, EngineSelfTest.ToMarker(wallet));
 
 			// 2. Embedded Tor: spawn libtor.so, wait for SOCKS5, verify the exit really is Tor.
+			// Bridge settings are read at start; the supervisor decides the tor argv from them.
+			BridgeOptions bridges = BridgeSettingsStore.Load(this);
+			_tor.Bridges = bridges;
+
+			TransportProbeResult transport = await _tor.ProbeTransportAsync(CancellationToken.None).ConfigureAwait(false);
+			Log.Info(LogTag, transport.Ok
+				? $"WASABI_PT OK | {transport.Detail} | bridges: {bridges.Describe()}"
+				: $"WASABI_PT SKIP | {transport.Detail}");
+
 			TorStartResult tor;
 			try
 			{
@@ -105,9 +175,11 @@ public sealed class MainActivity : Activity
 			report.AppendLine($"exit ip           : {tor.ExitIp ?? "(not verified)"}");
 			report.AppendLine($"detail            : {tor.Detail}");
 			report.AppendLine($"data directory    : {_tor.DataDirectory}");
+			report.AppendLine($"bridge mode       : {bridges.Describe()}");
+			report.AppendLine($"obfs4 transport   : {(transport.Ok ? transport.Detail : "not runnable — " + transport.Detail)}");
 
 			Log.Info(LogTag, tor.Ok
-				? $"WASABI_TOR OK | SOCKS5 up and exit verified as Tor ({tor.ExitIp})"
+				? $"WASABI_TOR OK | SOCKS5 up and exit verified as Tor ({tor.ExitIp}) [{bridges.Describe()}]"
 				: $"WASABI_TOR FAIL | {tor.Detail}");
 
 			// 3. Policy behaves correctly for whatever state Tor ended up in.

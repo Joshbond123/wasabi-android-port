@@ -46,6 +46,15 @@
     <AndroidNativeLibrary Include="lib\x86_64\libtor.so" Condition="Exists('lib\x86_64\libtor.so')">
       <Abi>x86_64</Abi>
     </AndroidNativeLibrary>
+
+    <!-- obfs4 pluggable transport (lyrebird). Packaged the same way, for the same reason:
+         Android 10+ only allows execve() on files under nativeLibraryDir. -->
+    <AndroidNativeLibrary Include="lib\arm64-v8a\libLyrebird.so" Condition="Exists('lib\arm64-v8a\libLyrebird.so')">
+      <Abi>arm64-v8a</Abi>
+    </AndroidNativeLibrary>
+    <AndroidNativeLibrary Include="lib\x86_64\libLyrebird.so" Condition="Exists('lib\x86_64\libLyrebird.so')">
+      <Abi>x86_64</Abi>
+    </AndroidNativeLibrary>
   </ItemGroup>
 
   <ItemGroup>

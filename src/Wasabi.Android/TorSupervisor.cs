@@ -13,6 +13,8 @@ using Wasabi.Port.Policy;
 
 namespace Wasabi.Android;
 
+public sealed record TransportProbeResult(bool Ok, string Detail);
+
 public sealed record TorStartResult(
 	bool Ok,
 	TorGateState State,
@@ -66,6 +68,21 @@ public sealed class TorSupervisor
 
 	public string DataDirectory => System.IO.Path.Combine(_filesDir, "tordata2");
 
+	/// <summary>
+	/// Bridges/pluggable transport for the next start. Default is plain Tor; a configured obfs4
+	/// bridge changes what the ISP sees, not whether the app is Tor-only.
+	/// </summary>
+	public BridgeOptions Bridges { get; set; } = BridgeOptions.Direct;
+
+	/// <summary>Path to the bundled obfs4 transport, if the build shipped one.</summary>
+	public string? TransportBinaryPath { get; private set; }
+
+	/// <summary>
+	/// True when the obfs4 transport binary exists in <c>nativeLibraryDir</c>. Existing is not the
+	/// same as working: <see cref="ProbeTransportAsync"/> actually executes it.
+	/// </summary>
+	public bool HasTransport => !string.IsNullOrEmpty(TransportBinaryPath) && System.IO.File.Exists(TransportBinaryPath);
+
 	public async Task<TorStartResult> StartAsync(CancellationToken cancellationToken)
 	{
 		Gate.MarkStarting();
@@ -79,6 +96,17 @@ public sealed class TorSupervisor
 		{
 			Gate.MarkUnavailable(ex.Message);
 			return new TorStartResult(false, Gate.State, null, ex.Message, null);
+		}
+
+		// 1b. Optional pluggable transport. Missing binary is not fatal: Tor still works, it is
+		//     just identifiable as Tor. A configured bridge without a transport is fatal instead,
+		//     because tor would then fail to bootstrap and we prefer an explicit error.
+		TransportBinaryPath = ResolveTransportBinary();
+		if (Bridges.IsConfigured && !HasTransport)
+		{
+			const string missing = "obfs4 bridges are configured but no obfs4 transport binary is packaged in this APK.";
+			Gate.MarkUnavailable(missing);
+			return new TorStartResult(false, Gate.State, null, missing, TorBinaryPath);
 		}
 
 		// 2. Spawn tor.
@@ -222,6 +250,53 @@ public sealed class TorSupervisor
 	/// Genuine SOCKS5 greeting against the local Tor proxy, mirroring
 	/// <c>TorProcessManager.IsTorRunningAsync</c> (offer no-auth <c>05 01 00</c>, expect <c>05 00</c>).
 	/// </summary>
+	/// <summary>
+	/// The transport must live in <c>nativeLibraryDir</c>, because Android 10+ refuses to exec a
+	/// file anywhere else and that directory is populated only from <c>jniLibs/&lt;abi&gt;/lib*.so</c>.
+	/// </summary>
+	private string? ResolveTransportBinary()
+	{
+		const string fileName = "libLyrebird.so";
+		string candidate = System.IO.Path.Combine(_nativeLibraryDir, fileName);
+		return System.IO.File.Exists(candidate) ? candidate : null;
+	}
+
+	/// <summary>
+	/// Executes the transport binary once to prove it can actually run on this device/ABI. A
+	/// packaged-but-unexecutable binary is a very common Android failure (wrong ABI, missing exec
+	/// bit, blocked path), and it would otherwise only surface after a user configures a bridge.
+	/// </summary>
+	public Task<TransportProbeResult> ProbeTransportAsync(CancellationToken cancellationToken)
+		=> Task.Run(
+			() =>
+			{
+				if (!HasTransport)
+				{
+					return new TransportProbeResult(false, "no obfs4 transport packaged in this APK");
+				}
+
+				try
+				{
+					// No arguments: a PT binary reads its configuration from environment/stdin and
+					// exits. We care only that execve succeeded on the packaged path.
+					string[] args = [TransportBinaryPath!];
+					int status = PosixSpawn(out int pid, TransportBinaryPath!, args, _cacheDir);
+					if (status == 0 && pid > 0)
+					{
+						return new TransportProbeResult(
+							true,
+							$"obfs4 transport executed from nativeLibraryDir (pid {pid})");
+					}
+
+					return new TransportProbeResult(false, $"posix_spawn of the transport returned {status}");
+				}
+				catch (Exception ex)
+				{
+					return new TransportProbeResult(false, $"{ex.GetType().Name}: {ex.Message}");
+				}
+			},
+			cancellationToken);
+
 	private static async Task<bool> ProbeSocksAsync(CancellationToken cancellationToken)
 	{
 		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -254,6 +329,24 @@ public sealed class TorSupervisor
 			"--Log", "notice stdout",
 			"--Log", $"notice file {System.IO.Path.Combine(DataDirectory, "tor.log")}",
 		];
+
+		if (Bridges.IsConfigured)
+		{
+			// tor launches the transport as a "managed proxy" and speaks the PT protocol to it.
+			var withBridges = new List<string>(args)
+			{
+				"--UseBridges", "1",
+				"--ClientTransportPlugin", $"obfs4 exec {TransportBinaryPath}",
+			};
+
+			foreach (string line in Bridges.BridgeLines)
+			{
+				withBridges.Add("--Bridge");
+				withBridges.Add(line);
+			}
+
+			args = withBridges.ToArray();
+		}
 
 		// 1st attempt: posix_spawn (no shell involved).
 		try
