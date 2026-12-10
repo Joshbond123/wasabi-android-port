@@ -236,7 +236,7 @@ public sealed class NodeWallet : IDisposable
 
 		var builder = _network.CreateTransactionBuilder();
 		builder.AddCoins(coins.Select(c => new Coin(c.TxId, c.VOut, c.Amount, c.ScriptPubKey)));
-		builder.AddKeys(OwnSecrets());
+		builder.AddKeys(OwnSecrets().Select(k => (ISecret)k).ToArray());
 
 		HdPubKey changeKey = _keys.GetNextReceiveKey(LabelsArray.Empty, ScriptPubKeyType.Segwit);
 		Script change = changeKey.P2wpkhScript;
@@ -262,8 +262,9 @@ public sealed class NodeWallet : IDisposable
 			throw new InvalidOperationException($"The node rejected the transaction: {response.Error.Message}");
 		}
 
-		string? txid = response.Result?.Value<string>();
-		return uint256.Parse(txid!);
+		string txid = response.Result?.ToObject<string>()
+			?? throw new InvalidOperationException("The node returned no transaction id.");
+		return uint256.Parse(txid);
 	}
 
 	/// <summary>Build, sign and broadcast in one step; the send screen's only entry point.</summary>

@@ -3,7 +3,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Android.App;
 using Android.Content;
-using Android.Content.PM;
 using Android.OS;
 using Android.Util;
 using Wasabi.Port.Policy;
@@ -11,38 +10,47 @@ using Wasabi.Port.Policy;
 namespace Wasabi.Android;
 
 /// <summary>
-/// Keeps the embedded Tor daemon alive independently of any screen, and says so honestly in the
-/// notification: it shows the real gate state, never a decorative "connected".
+/// Keeps Tor alive while the app is not in the foreground.
 /// <para>
-/// Why a foreground service: Android kills background processes aggressively, and a wallet whose
-/// tor dies mid-CoinJoin or mid-sync loses state. A foreground service with a visible notification
-/// is the only supported way for a long-running network task to survive the user leaving the app.
-/// The privacy consequence is stated in the notification text: the user always sees when Tor is
-/// running, because that is the moment their device is talking to the Tor network.
+/// Android kills background processes whenever it likes, and a wallet that silently loses its Tor
+/// circuit is a wallet that has stopped being private. A foreground service with a persistent
+/// notification is the platform's sanctioned way to say "this is running and the user knows".
+/// The service owns the <see cref="TorSupervisor"/>; activities observe its state.
+/// </para>
+/// <para>
+/// The notification never claims a state we have not verified: it says "connecting" until the
+/// exit check passes, and "paused" if the gate closes.
 /// </para>
 /// </summary>
-[Service(
-	Name = "io.wasabiwallet.android.TorForegroundService",
-	ForegroundServiceType = ForegroundService.TypeDataSync,
-	Exported = false)]
+[Service(Exported = false, ForegroundServiceType = Android.Content.PM.ForegroundService.TypeDataSync)]
 public sealed class TorForegroundService : Service
 {
-	public const string ActionStart = "io.wasabiwallet.android.action.TOR_START";
-	public const string ActionStop = "io.wasabiwallet.android.action.TOR_STOP";
 	public const string ChannelId = "wasabi.tor";
-	public const int NotificationId = 4201;
+	public const int NotificationId = 4711;
+	public const string ActionStart = "io.wasabiwallet.android.action.START_TOR";
+	public const string ActionStop = "io.wasabiwallet.android.action.STOP_TOR";
 
-	private const string LogTag = "WasabiSelfTest";
+	private const string LogTag = "WasabiTorService";
 
+	/// <summary>The running instance, so the UI can read the live gate instead of guessing.</summary>
+	public static TorForegroundService? Instance { get; private set; }
+
+	public static TorSupervisor? SharedTor => Instance?._supervisor;
+
+	private TorSupervisor? _supervisor;
 	private CancellationTokenSource? _cts;
 
-	public override IBinder? OnBind(Intent? intent) => null;
+	public override void OnCreate()
+	{
+		base.OnCreate();
+		Instance = this;
+		CreateChannel();
+	}
 
 	public override StartCommandResult OnStartCommand(Intent? intent, StartCommandFlags flags, int startId)
 	{
-		WalletRuntime.Initialize(this);
+		string? action = intent?.Action;
 
-		string action = intent?.Action ?? ActionStart;
 		if (action == ActionStop)
 		{
 			StopTor();
@@ -51,78 +59,67 @@ public sealed class TorForegroundService : Service
 			return StartCommandResult.NotSticky;
 		}
 
-		CreateChannel();
-		StartForeground(NotificationId, BuildNotification("Tor is starting…"));
+		StartForeground(NotificationId, BuildNotification("Tor: connecting…", "Verifying the Tor exit before any wallet traffic"));
 
-		_cts?.Cancel();
-		_cts = new CancellationTokenSource();
-		CancellationToken token = _cts.Token;
-
-		// Not-sticky on purpose: if the OS kills us we would rather restart cleanly from the UI
-		// than resume a half-known state. START_REDELIVER_INTENT is used when the user swiped the
-		// app away, which is exactly when a CoinJoin of theirs may be mid-air.
-		_ = Task.Run(async () =>
+		if (_supervisor is null)
 		{
-			try
+			_supervisor = new TorSupervisor(this);
+			_supervisor.Bridges = BridgeSettingsStore.Load(this);
+			_supervisor.Gate.StateChanged += OnGateStateChanged;
+			_cts = new CancellationTokenSource();
+
+			_ = Task.Run(async () =>
 			{
-				TorStartResult result = await WalletRuntime.EnsureTorAsync(token).ConfigureAwait(false);
-
-				string text = result.Ok
-					? $"Tor exit verified ({result.ExitIp}). All wallet traffic goes through it."
-					: $"Tor unavailable — all network activity paused. {result.Detail}";
-
-				UpdateNotification(text);
-
-				if (WalletRuntime.Tor is not null)
-				{
-					WalletRuntime.Tor.Gate.StateChanged += state => UpdateNotification($"Tor gate: {state}");
-				}
-
+			TorStartResult result = await _supervisor.StartAsync(_cts.Token).ConfigureAwait(false);
 				Log.Info(LogTag, result.Ok
-					? $"WASABI_SERVICE OK | foreground service running, tor verified ({result.ExitIp})"
+					? $"WASABI_SERVICE OK | tor running, exit verified as Tor ({result.ExitIp})"
 					: $"WASABI_SERVICE FAIL | {result.Detail}");
-			}
-			catch (System.OperationCanceledException)
-			{
-				// Service stopped.
-			}
-			catch (Exception ex)
-			{
-				Log.Error(LogTag, $"WASABI_SERVICE FAIL | {ex.GetType().Name}: {ex.Message}");
-				UpdateNotification("Tor failed to start. All network activity is paused.");
-			}
-		}, token);
+			});
+		}
 
+		// Not sticky: if the process dies, restarting Tor without the user's screen is worse than
+		// letting the app restart it deliberately on next launch.
 		return StartCommandResult.NotSticky;
+	}
+
+	public override IBinder? OnBind(Intent? intent) => null;
+
+	public override void OnDestroy()
+	{
+		StopTor();
+		Instance = null;
+		base.OnDestroy();
 	}
 
 	private void StopTor()
 	{
-		_cts?.Cancel();
-
-		// Tor dies with the service: leaving an orphaned daemon behind would keep talking to the
-		// Tor network while the UI claims everything is paused.
-		WalletRuntime.Tor?.Stop();
-		Log.Info(LogTag, "WASABI_SERVICE STOPPED | tor stopped with the service");
-	}
-
-	public override void OnDestroy()
-	{
-		_cts?.Cancel();
-		base.OnDestroy();
-	}
-
-	public override void OnTaskRemoved(Intent? rootIntent)
-	{
-		// The user swiped the app away. If a wallet is open we keep running, because abandoning a
-		// running CoinJoin or an unfinished send is worse than keeping a visible notification.
-		if (WalletRuntime.Wallet is null)
+		try
 		{
-			StopTor();
-			StopSelf();
+			_cts?.Cancel();
+		}
+		catch (Exception)
+		{
+			// Cancellation races are not interesting.
 		}
 
-		base.OnTaskRemoved(rootIntent);
+		if (_supervisor is not null)
+		{
+			_supervisor.Gate.StateChanged -= OnGateStateChanged;
+		}
+	}
+
+	private void OnGateStateChanged(TorGateState state)
+	{
+		(string title, string text) = state switch
+		{
+			TorGateState.Connected => ("Tor: connected", "All wallet traffic goes through a verified Tor circuit"),
+			TorGateState.Starting => ("Tor: connecting…", "Bootstrapping and verifying the exit node"),
+			TorGateState.Unavailable => ("Tor: paused", "Tor connection unavailable. All network activity has been paused to protect your privacy."),
+			_ => ("Tor: idle", "Tor is not running"),
+		};
+
+		using var manager = (NotificationManager?)GetSystemService(NotificationService);
+		manager?.Notify(NotificationId, BuildNotification(title, text));
 	}
 
 	private void CreateChannel()
@@ -132,39 +129,38 @@ public sealed class TorForegroundService : Service
 			return;
 		}
 
-		var manager = (NotificationManager?)GetSystemService(NotificationService);
-		if (manager is null)
-		{
-			return;
-		}
-
+		using var manager = (NotificationManager?)GetSystemService(NotificationService);
 		var channel = new NotificationChannel(ChannelId, "Tor connection", NotificationImportance.Low)
 		{
-			Description = "Shows whether the embedded Tor daemon is running.",
+			Description = "Shows whether the embedded Tor client is connected.",
 		};
 
+		// No sound, no vibration, not shown on the lock screen: the notification is a status
+		// indicator and a legal requirement for a foreground service, not an attention request.
+		channel.SetSound(null, null);
+		channel.EnableVibration(false);
 		channel.SetShowBadge(false);
-		manager.CreateNotificationChannel(channel);
+		channel.LockscreenVisibility = NotificationVisibility.Private;
+		manager?.CreateNotificationChannel(channel);
 	}
 
-	private Notification BuildNotification(string text)
+	private Notification? BuildNotification(string title, string text)
 	{
 		var builder = Build.VERSION.SdkInt >= BuildVersionCodes.O
 			? new Notification.Builder(this, ChannelId)
 			: new Notification.Builder(this);
 
+		Intent open = new Intent(this, typeof(MainActivity));
+		PendingIntent? pending = PendingIntent.GetActivity(this, 0, open, PendingIntentFlags.Immutable);
+
 		return builder
-			.SetContentTitle("Wasabi Wallet — Tor")
+			.SetContentTitle(title)
 			.SetContentText(text)
-			.SetSmallIcon(global::Android.Resource.Drawable.StatNotifySync)
+			.SetSmallIcon(Android.Resource.Drawable.IcLockLock)
 			.SetOngoing(true)
 			.SetCategory(Notification.CategoryService)
+			.SetVisibility(NotificationVisibility.Private)
+			.SetContentIntent(pending)
 			.Build();
-	}
-
-	private void UpdateNotification(string text)
-	{
-		var manager = (NotificationManager?)GetSystemService(NotificationService);
-		manager?.Notify(NotificationId, BuildNotification(text));
 	}
 }

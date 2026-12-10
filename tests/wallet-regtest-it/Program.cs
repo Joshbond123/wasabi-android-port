@@ -104,7 +104,7 @@ public static class Program
 
 		// ---- 5. Spend it: build, sign, broadcast through the node over Tor -----------------
 		RPCResponse destinationResponse = await rpc.SendCommandAsync("getnewaddress", CancellationToken.None).ConfigureAwait(false);
-		string destination = destinationResponse.Result!.Value<string>()!;
+		string destination = destinationResponse.Result!.ToObject<string>()!;
 
 		var feeRate = new FeeRate(Money.Satoshis(2));
 		const decimal sendAmount = 0.4m;
@@ -156,7 +156,7 @@ public static class Program
 	private static async Task<string> NewNodeAddressAsync(RPCClient rpc)
 	{
 		RPCResponse response = await rpc.SendCommandAsync("getnewaddress", CancellationToken.None).ConfigureAwait(false);
-		return response.Result!.Value<string>()!;
+		return response.Result!.ToObject<string>()!;
 	}
 
 	private static string Env(string name, string fallback)
