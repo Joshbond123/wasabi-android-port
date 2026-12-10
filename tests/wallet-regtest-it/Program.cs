@@ -135,7 +135,8 @@ public static class Program
 		RPCResponse destinationResponse = await rpc.SendCommandAsync("getnewaddress", CancellationToken.None).ConfigureAwait(false);
 		string destination = destinationResponse.Result!.ToObject<string>()!;
 
-		var feeRate = new FeeRate(Money.Satoshis(2));
+		// FeeRate(Money) is per kilo-byte; the UI speaks sat/vB, so convert explicitly.
+		var feeRate = FeeRate.FromSatoshisPerByte(2);
 		const decimal sendAmount = 0.4m;
 
 		Transaction tx = await wallet
@@ -143,7 +144,7 @@ public static class Program
 			.ConfigureAwait(false);
 
 		Console.WriteLine($"tx          : {tx.GetHash()} ({tx.Inputs.Count} in, {tx.Outputs.Count} out)");
-		Check("every input carries a signature witness", tx.Inputs.All(i => !i.WitScript.Equals(WitScript.Empty)));
+		Check("every input carries a signature witness", tx.Inputs.All(i => i.WitScript.PushCount > 0));
 		Check("transaction is payment + change", tx.Outputs.Count == 2);
 
 		uint256 txid = await wallet.BroadcastAsync(tx).ConfigureAwait(false);
