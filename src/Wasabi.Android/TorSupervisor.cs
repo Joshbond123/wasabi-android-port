@@ -233,7 +233,7 @@ public sealed class TorSupervisor
 				$"--DataDirectory \"{DataDirectory}\" --ClientOnly 1 --AvoidDiskWrites 0 " +
 				"--SafeLogging 1 --Log \"notice stdout\" > /dev/null 2>&1 &";
 
-			int rc = System(command);
+			int rc = LibcSystem(command);
 			if (rc == 0)
 			{
 				TorPid = -1;
@@ -292,8 +292,9 @@ public sealed class TorSupervisor
 	[DllImport("libc", SetLastError = true)]
 	private static extern int posix_spawn(out int pid, string path, IntPtr fileActions, IntPtr attrp, IntPtr[] argv, IntPtr[] envp);
 
-	[DllImport("libc", SetLastError = true)]
-	private static extern int system(string command);
+	// Named LibcSystem: the CLR symbol "System" collides with the System namespace.
+	[DllImport("libc", SetLastError = true, EntryPoint = "system")]
+	private static extern int LibcSystem(string command);
 
 	public void OnConnectivityChanged(string reason) => Gate.MarkUnavailable(reason);
 }

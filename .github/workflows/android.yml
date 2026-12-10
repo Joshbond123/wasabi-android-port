@@ -64,9 +64,10 @@ jobs:
           echo "$HOME/.dotnet" >> "$GITHUB_PATH"
           echo "DOTNET_ROOT=$HOME/.dotnet" >> "$GITHUB_ENV"
 
-      - name: Select JDK 17
+      - name: Select JDK (21 preferred; .NET Android warns below it)
         run: |
-          JDK=$(find /usr/lib/jvm -maxdepth 1 -type d -name "*17*" | head -1)
+          JDK=$(find /usr/lib/jvm -maxdepth 1 -type d -name "*21*" | head -1)
+          [ -n "$JDK" ] || JDK=$(find /usr/lib/jvm -maxdepth 1 -type d -name "*17*" | head -1)
           echo "JAVA_HOME=$JDK" >> "$GITHUB_ENV"
           "$JDK/bin/java" -version
 
