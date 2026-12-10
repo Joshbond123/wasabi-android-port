@@ -32,7 +32,7 @@ OUT="$(cd "$OUT" && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-echo "== lyrebird @ $LYREBIRD_REF for $ABI (GOOS=android GOARCH=$GOARCH_) =="
+echo "== lyrebird @ $LYREBIRD_REF for $ABI (static GOOS=linux GOARCH=$GOARCH_) =="
 
 git clone -q --depth 1 --branch "$LYREBIRD_REF" \
   https://gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/lyrebird.git \
@@ -41,10 +41,13 @@ git clone -q --depth 1 --branch "$LYREBIRD_REF" \
 cd "$WORK/lyrebird"
 echo "commit: $(git rev-parse HEAD)"
 
-# Pure-Go transport: no cgo, no NDK needed. GOOS=android is what makes the produced binary a
-# first-class Android executable (PIE, bionic-friendly); it is still a normal ELF like Orbot's.
+# Pure-Go transport: no cgo, no NDK needed. GOOS=linux rather than GOOS=android on purpose —
+# Go's android target requires cgo (and therefore the NDK toolchain), while a CGO_ENABLED=0
+# linux/arm64 binary is fully self-contained: static, no interpreter, no libc dependency, and it
+# runs on the Android kernel exactly like Orbot's own obfs4proxy builds. It is still ELF/PIE-free
+# static, which is why `readelf -d` below shows no NEEDED entries at all.
 export CGO_ENABLED=0
-export GOOS=android
+export GOOS=linux
 export GOARCH="$GOARCH_"
 [ -n "$GOARM_" ] && export GOARM="$GOARM_"
 
