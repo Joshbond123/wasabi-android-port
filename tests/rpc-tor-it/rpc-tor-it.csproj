@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Integration test: a REAL Bitcoin Core node, published as a REAL Tor onion service,
+    reached by the wallet's own RPC path through a REAL Tor SOCKS5 port.
+
+    This exists because a unit test can prove the gate refuses traffic, but only this can prove
+    that BYO-node-over-Tor actually works end to end. It runs in CI on ubuntu-latest and fails
+    the build if the wallet cannot read getblockchaininfo from the node.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>15</LangVersion>
+    <RootNamespace>Wasabi.Port.RpcTorIntegration</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Wasabi.Port.Policy/Wasabi.Port.Policy.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -5,6 +5,8 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Collections.Concurrent;
+using WalletWasabi.BitcoinRpc;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -221,6 +223,115 @@ public static class Program
 			Throws<ClearnetBlockedException>(() => new Socks5HttpClientFactory(closedGate, Socks()).CreateClient("x")));
 		Check("SOCKS5 factory builds a client when Tor is connected",
 			!Throws<ClearnetBlockedException>(() => Socks5HttpClientFactory.Create(TorMode.Enabled, Socks(), goodGate).CreateClient("x")));
+
+		Section("K. Bitcoin Core RPC over Tor — BYO node, no direct path");
+
+		// Policy: upstream only Tor-ifies .onion hosts; on mobile every host must be forced.
+		Check("clearnet RPC host is forced onto Tor", BitcoinRpcTransportPolicy.Decide(new Uri("http://node.example:8332/"), out _) == RpcTransportDecision.MustForceViaTor);
+		Check("onion RPC host is allowed via Tor", BitcoinRpcTransportPolicy.Decide(new Uri("http://abcd.onion:8332/"), out _) == RpcTransportDecision.AllowedViaTor);
+		Check("loopback RPC host is rejected on mobile", BitcoinRpcTransportPolicy.Decide(new Uri("http://127.0.0.1:8332/"), out _) == RpcTransportDecision.Rejected);
+		Check("non-http RPC scheme is rejected", BitcoinRpcTransportPolicy.Decide(new Uri("tcp://node.example:8332/"), out _) == RpcTransportDecision.Rejected);
+		Check("upstream-style direct clearnet detection is correct", BitcoinRpcTransportPolicy.IsDirectClearnetUnderUpstreamLogic(new Uri("http://node.example:8332/")));
+
+		// End to end: a fake bitcoind behind a fake SOCKS5 proxy, using the REAL NBitcoin RPCClient
+		// through the REAL guarded transport. Proves auth headers, JSON-RPC framing, remote DNS.
+		const string expectedHash = "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206";
+		var httpListener = new HttpListener();
+		int httpPort = FreeTcpPort();
+		httpListener.Prefixes.Add($"http://127.0.0.1:{httpPort}/");
+		httpListener.Start();
+		var seenAuth = new ConcurrentQueue<string>();
+		Task httpTask = Task.Run(async () =>
+		{
+			HttpListenerContext context = await httpListener.GetContextAsync();
+			seenAuth.Enqueue(context.Request.Headers["Authorization"] ?? "(none)");
+			byte[] body = Encoding.UTF8.GetBytes(
+				"{\"result\":\"" + expectedHash + "\",\"error\":null,\"id\":1}");
+			context.Response.ContentType = "application/json";
+			context.Response.ContentLength64 = body.Length;
+			await context.Response.OutputStream.WriteAsync(body);
+			context.Response.Close();
+		});
+
+		int socksPort = FreeTcpPort();
+		var socksListener = new TcpListener(IPAddress.Loopback, socksPort);
+		socksListener.Start();
+		var seenConnectHost = new ConcurrentQueue<string>();
+		Task proxyTask = Task.Run(async () =>
+		{
+			using TcpClient client = await socksListener.AcceptTcpClientAsync();
+			NetworkStream fromApp = client.GetStream();
+			byte[] greeting = new byte[3];
+			await fromApp.ReadExactlyAsync(greeting);
+			await fromApp.WriteAsync(new byte[] { 0x05, 0x00 });
+			byte[] head = new byte[4];
+			await fromApp.ReadExactlyAsync(head);
+			int length = head[3] switch { 0x01 => 4, 0x04 => 16, _ => 0 };
+			string requestedHost = "";
+			if (head[3] == 0x03)
+			{
+				byte[] lengthByte = new byte[1];
+				await fromApp.ReadExactlyAsync(lengthByte);
+				length = lengthByte[0];
+				byte[] name = new byte[length];
+				await fromApp.ReadExactlyAsync(name);
+				requestedHost = Encoding.ASCII.GetString(name);
+			}
+			else
+			{
+				byte[] addr = new byte[length];
+				await fromApp.ReadExactlyAsync(addr);
+			}
+			byte[] portBytes = new byte[2];
+			await fromApp.ReadExactlyAsync(portBytes);
+			seenConnectHost.Enqueue(requestedHost);
+			await fromApp.WriteAsync(new byte[] { 0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0 });
+
+			// Tunnel to the fake node, exactly as tor would after resolving the name itself.
+			using var toNode = new TcpClient();
+			await toNode.ConnectAsync(IPAddress.Loopback, httpPort);
+			NetworkStream nodeStream = toNode.GetStream();
+			Task up = fromApp.CopyToAsync(nodeStream);
+			await nodeStream.CopyToAsync(fromApp);
+			try { await up; } catch (Exception) { }
+		});
+
+		var rpcGate = new TorGate(_ => Task.FromResult(true));
+		_ = await rpcGate.TryOpenAsync(CancellationToken.None);
+		var rpcEndpoint = new NodeEndpoint { Host = "node.invalid", Port = 8332, Credential = "alice:s3cret" };
+		var rpcClient = TorRpcClientFactory.Create(rpcEndpoint, NBitcoin.Network.RegTest, rpcGate, new Uri($"socks5://127.0.0.1:{socksPort}"));
+
+		bool rpcWorked = false;
+		string rpcHash = "";
+		try
+		{
+			NBitcoin.uint256 hash = await rpcClient.GetBestBlockHashAsync();
+			rpcHash = hash.ToString();
+			rpcWorked = true;
+		}
+		catch (Exception ex)
+		{
+			Console.WriteLine($"       rpc error: {ex.GetType().Name}: {ex.Message}");
+		}
+
+		await httpTask;
+		Check("getbestblockhash answered through the SOCKS5 tunnel", rpcWorked && rpcHash == expectedHash);
+		Check("SOCKS5 CONNECT carried the hostname, not an IP (remote DNS)",
+			seenConnectHost.TryPeek(out string? connectedHost) && connectedHost == "node.invalid");
+		string expectedAuth = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes("alice:s3cret"));
+		Check("RPC sent HTTP Basic credentials the node expects",
+			seenAuth.TryPeek(out string? auth) && auth == expectedAuth);
+		Check("credential never appears in the redacted endpoint description",
+			!rpcEndpoint.Describe().Contains("s3cret", StringComparison.Ordinal));
+
+		// Gate closed => no RPC client at all.
+		var closedRpcGate = new TorGate(_ => Task.FromResult(false));
+		closedRpcGate.MarkUnavailable("tor down");
+		Check("RPC refuses to exist while Tor is down",
+			Throws<ClearnetBlockedException>(() => TorRpcClientFactory.Create(rpcEndpoint, NBitcoin.Network.RegTest, closedRpcGate, new Uri("socks5://127.0.0.1:1"))));
+
+		socksListener.Stop();
+		httpListener.Stop();
 
 		Console.WriteLine();
 		Console.WriteLine($"=== RESULT: {_passed} passed, {_failed} failed ===");

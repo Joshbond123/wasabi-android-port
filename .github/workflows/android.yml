@@ -210,3 +210,71 @@ jobs:
             tor.log
             device-screen.png
           if-no-files-found: warn
+
+  rpc-over-tor:
+    name: Real Bitcoin Core node over real Tor (integration)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install .NET SDK 11
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Fetch genuine upstream Wasabi (pinned commit)
+        run: bash ./scripts/fetch-upstream.sh
+
+      - name: Install tor
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq tor
+
+      - name: Download Bitcoin Core 28.1
+        run: |
+          curl -sSLo /tmp/btcd.tar.gz https://bitcoincore.org/bin/bitcoin-core-28.1/bitcoin-28.1-x86_64-linux-gnu.tar.gz
+          tar xzf /tmp/btcd.tar.gz -C /tmp
+          echo "/tmp/bitcoin-28.1/bin" >> "$GITHUB_PATH"
+
+      - name: Start bitcoind on regtest and mine
+        run: |
+          mkdir -p "$HOME/btc"
+          bitcoind -regtest -datadir="$HOME/btc" -rpcuser=alice -rpcpassword=s3cret \
+            -rpcallowip=127.0.0.1 -rpcbind=127.0.0.1 -rpcport=18443 -fallbackfee=0.0002 -daemon
+          for i in $(seq 1 60); do
+            bitcoin-cli -regtest -datadir="$HOME/btc" -rpcuser=alice -rpcpassword=s3cret -rpcport=18443 getblockcount >/dev/null 2>&1 && break
+            sleep 1
+          done
+          ADDR=$(bitcoin-cli -regtest -datadir="$HOME/btc" -rpcuser=alice -rpcpassword=s3cret -rpcport=18443 getnewaddress)
+          bitcoin-cli -regtest -datadir="$HOME/btc" -rpcuser=alice -rpcpassword=s3cret -rpcport=18443 generatetoaddress 101 "$ADDR" >/dev/null
+          echo "height = $(bitcoin-cli -regtest -datadir=$HOME/btc -rpcuser=alice -rpcpassword=s3cret -rpcport=18443 getblockcount)"
+
+      - name: Publish the node as a Tor onion service
+        run: |
+          mkdir -p "$HOME/hs"
+          {
+            echo "SocksPort 9050"
+            echo "HiddenServiceDir $HOME/hs"
+            echo "HiddenServicePort 18443 127.0.0.1:18443"
+            echo "Log notice file $HOME/tor.log"
+          } > "$HOME/torrc"
+          tor -f "$HOME/torrc" &
+          for i in $(seq 1 90); do [ -s "$HOME/hs/hostname" ] && break; sleep 1; done
+          echo "onion = $(cat "$HOME/hs/hostname")"
+          grep -i "Bootstrapped 100" "$HOME/tor.log" | tail -1
+
+      - name: Run the wallet RPC client against the node through Tor
+        run: |
+          HOST=$(cat "$HOME/hs/hostname")
+          TOR_SOCKS=socks5://127.0.0.1:9050 RPC_HOST="$HOST" RPC_PORT=18443 \
+            RPC_USER=alice RPC_PASS=s3cret \
+            dotnet run --project tests/rpc-tor-it -c Release
+
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          echo "----- tor -----"
+          tail -40 "$HOME/tor.log" || true
+          echo "----- bitcoind -----"
+          tail -40 "$HOME/btc/regtest/debug.log" || true
