@@ -108,6 +108,41 @@ public static class TorRpcClientFactory
 	}
 
 	/// <summary>
+	/// Same client, but returned as the raw NBitcoin <see cref="RPCClient"/> so components that
+	/// need arbitrary RPC calls (the wallet's script discovery, broadcasting) share one transport.
+	/// </summary>
+	public static RPCClient CreateRaw(NodeEndpoint endpoint, Network network, TorGate gate, Uri socksProxyUri)
+	{
+		ArgumentNullException.ThrowIfNull(endpoint);
+		ArgumentNullException.ThrowIfNull(gate);
+
+		RpcTransportDecision decision = BitcoinRpcTransportPolicy.Decide(endpoint.ToUri(), out string reason);
+		if (decision == RpcTransportDecision.Rejected)
+		{
+			throw new ClearnetBlockedException($"Bitcoin RPC endpoint rejected: {reason}");
+		}
+
+		if (string.IsNullOrWhiteSpace(endpoint.Credential) ||
+			!RPCCredentialString.TryParse(endpoint.Credential, out RPCCredentialString? credentials) ||
+			credentials is null)
+		{
+			throw new ArgumentException("A Bitcoin Core RPC credential is required.", nameof(endpoint));
+		}
+
+		gate.EnsureTrafficAllowed();
+
+		var rpcClient = new RPCClient(credentials, endpoint.ToUri(), network)
+		{
+			HttpClient = Socks5HttpClientFactory
+				.Create(TorMode.Enabled, socksProxyUri, gate)
+				.CreateClient("bitcoin-rpc"),
+		};
+
+		rpcClient.HttpClient.Timeout = TimeSpan.FromSeconds(45);
+		return rpcClient;
+	}
+
+	/// <summary>
 	/// Asks the node for <c>getblockchaininfo</c> and reports what it actually said. Used by the
 	/// "test node" action and by the privacy diagnostics screen, so both show real data or an
 	/// honest error.

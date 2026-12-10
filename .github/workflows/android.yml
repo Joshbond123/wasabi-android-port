@@ -322,6 +322,13 @@ jobs:
             RPC_USER=alice RPC_PASS=s3cret \
             dotnet run --project tests/rpc-tor-it -c Release
 
+      - name: Wallet money path against the node over Tor
+        run: |
+          HOST=$(cat "$HOME/hs/hostname")
+          TOR_SOCKS=socks5://127.0.0.1:19050 RPC_HOST="$HOST" RPC_PORT=18443 \
+            RPC_USER=alice RPC_PASS=s3cret \
+            dotnet run --project tests/wallet-regtest-it -c Release
+
       - name: Diagnostics on failure
         if: failure()
         run: |

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Wallet integration test against a REAL Bitcoin Core node over REAL Tor.
+
+    Covers the money path the app exposes: create a wallet with the genuine KeyManager, receive
+    coins sent by the node, build and sign a spend with NBitcoin, broadcast it through the node,
+    and see it confirmed. Nothing is simulated; the only difference from mainnet is the chain.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>15</LangVersion>
+    <RootNamespace>Wasabi.Port.WalletRegtest</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Wasabi.Port.Policy/Wasabi.Port.Policy.csproj" />
+  </ItemGroup>
+
+</Project>
