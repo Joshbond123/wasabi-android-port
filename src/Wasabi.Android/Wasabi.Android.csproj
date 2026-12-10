@@ -24,11 +24,14 @@
     <ApplicationDisplayVersion>0.1.0-dev</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
 
-    <!-- Keep the engine intact: no linker input handling, no AOT surprises. -->
+    <!--
+      Keep the engine intact: no trimming, no ReadyToRun/AOT rewriting.
+      .NET 11 Android uses the CoreCLR runtime; RunAOTCompilation/AndroidEnableProfiledAot
+      are Mono-era properties and are rejected there (XA1044), so they are not set at all.
+    -->
     <PublishTrimmed>false</PublishTrimmed>
+    <PublishReadyToRun>false</PublishReadyToRun>
     <AndroidLinkMode>None</AndroidLinkMode>
-    <RunAOTCompilation>false</RunAOTCompilation>
-    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
   </PropertyGroup>
 
   <ItemGroup>
