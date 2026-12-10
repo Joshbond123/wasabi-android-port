@@ -180,7 +180,7 @@ public sealed class NodeWallet : IDisposable
 					uint256.Parse(unspent.Value<string>("txid")!.ToUpperInvariant()),
 					unspent.Value<uint>("vout"),
 					Money.Coins(unspent.Value<decimal>("amount")),
-					new Script(unspent.Value<string>("scriptPubKey"))));
+					new Script(unspent.Value<string>("scriptPubKey")!)));
 			}
 		}
 

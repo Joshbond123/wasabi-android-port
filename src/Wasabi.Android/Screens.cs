@@ -370,7 +370,7 @@ public sealed class ScreenHost
 			{
 				try
 				{
-					FeeRate feeRate = new(Money.Satoshis(long.Parse(_session.FeeRateString)));
+					FeeRate feeRate = new(Money.Satoshis(long.Parse(FeeRateString)));
 					uint256 txid = await _session
 						.SendAsync(PendingDestination, PendingAmount, feeRate, CancellationToken.None)
 						.ConfigureAwait(false);

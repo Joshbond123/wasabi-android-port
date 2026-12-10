@@ -156,7 +156,7 @@ public sealed class TorForegroundService : Service
 		return builder
 			.SetContentTitle(title)
 			.SetContentText(text)
-			.SetSmallIcon(Android.Resource.Drawable.IcLockLock)
+			.SetSmallIcon(global::Android.Resource.Drawable.IcDialogInfo)
 			.SetOngoing(true)
 			.SetCategory(Notification.CategoryService)
 			.SetVisibility(NotificationVisibility.Private)
