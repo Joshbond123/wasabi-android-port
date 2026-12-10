@@ -171,7 +171,11 @@ public static class Program
 			byte[] rest = new byte[length + 2];
 			await stream.ReadExactlyAsync(rest);
 			await stream.WriteAsync(new byte[] { 0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0 });
-			return (greeting, [.. head, .. extra, .. rest]);
+			byte[] sentRequest = new byte[head.Length + extra.Length + rest.Length];
+			Array.Copy(head, 0, sentRequest, 0, head.Length);
+			Array.Copy(extra, 0, sentRequest, head.Length, extra.Length);
+			Array.Copy(rest, 0, sentRequest, head.Length + extra.Length, rest.Length);
+			return (greeting, sentRequest);
 		});
 
 		var proxyUri = new Uri($"socks5://127.0.0.1:{proxyPort}");
