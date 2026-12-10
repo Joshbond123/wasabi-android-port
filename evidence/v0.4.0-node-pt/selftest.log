@@ -1,0 +1,5 @@
+--------- beginning of main
+12-10 12:24:07.079  1755  1833 I WasabiSelfTest: WASABI_SELFTEST OK | wallet create+recover OK (tb1q38du2fgqna8hx6jt682xw7t5chw7smsw0qpzap)
+12-10 12:24:07.101  1755  1835 I WasabiSelfTest: WASABI_PT OK | obfs4 transport executed from nativeLibraryDir (pid 2146) | bridges: plain Tor (connection is identifiable as Tor on the wire)
+12-10 12:24:13.264  1755  1835 I WasabiSelfTest: WASABI_TOR OK | SOCKS5 up and exit verified as Tor (185.220.101.13) [plain Tor (connection is identifiable as Tor on the wire)]
+12-10 12:24:13.266  1755  1835 I WasabiSelfTest: WASABI_POLICY OK | gate state and transport creation agree

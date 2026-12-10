@@ -96,6 +96,21 @@ This is the part that needs care, because it is easy to promise more than any ap
 For the record, this port has no way to hide that the app made a network connection at all. If
 that is the threat model, no wallet on a stock Android phone meets it.
 
+### Verified on a device
+
+Run `48544187422`, emulator API 31:
+
+```
+WASABI_PT OK | obfs4 transport executed from nativeLibraryDir (pid 2146) | bridges: plain Tor
+WASABI_TOR OK | SOCKS5 up and exit verified as Tor (185.220.101.13) [plain Tor ...]
+```
+
+That confirms the transport binary is packaged, is executable from the app sandbox (the Android
+10+ restriction), and runs. A full bootstrap *through a bridge* additionally needs bridge lines
+the user supplies; when they are configured, tor is launched with
+`--UseBridges 1 --ClientTransportPlugin obfs4 exec … --Bridge …` and the same exit-verification
+gate applies, so `WASABI_TOR OK` then means "bootstrapped over obfs4".
+
 ### What the app does, concretely
 
 | Signal | Plain Tor | With obfs4 bridge |

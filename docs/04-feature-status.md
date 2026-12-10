@@ -64,3 +64,18 @@ Legend:
 | Pluggable transports (obfs4/Snowflake/bridges) | NOT STARTED | see `docs/02` §5 |
 | Tor lifecycle bound to a foreground service | NOT STARTED | next wave |
 | `Tor 0.4.9.18` reports Libevent 2.1.12, OpenSSL 3.0.16 | **DONE** | on-device log line |
+
+## Node + pluggable transport (2026-12-10, release `v0.4.0-node-pt`)
+
+| Item | State | Evidence |
+|---|---|---|
+| Bitcoin backend | **DECIDED: BYO Bitcoin Core node over Tor** | `docs/06` §1 |
+| RPC client forced onto Tor for every host | **DONE** | `TorRpcClientFactory`, closes `Global.cs:329` leak |
+| RPC proven against a real node | **DONE** | CI job `rpc-over-tor`: regtest node as an onion service, 9/9 |
+| Loopback / non-http RPC rejected | **DONE** | harness assertions |
+| obfs4 transport built from source per ABI | **DONE** | `scripts/build-lyrebird-android.sh`, CI job `pluggable-transport` |
+| Transport packaged + executable on device | **DONE** | `WASABI_PT OK` on emulator |
+| Bridge settings UI + private persistence | **DONE** | `BridgeOptions`, `BridgeSettingsStore` |
+| Bootstrap through a real public bridge | **NOT PROVEN** — needs user-supplied bridge lines | see `docs/06` §2 |
+| Snowflake / webtunnel | NOT STARTED | |
+| Wallet screens, sync, send/receive against the node | NOT STARTED | next |

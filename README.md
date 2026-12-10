@@ -17,18 +17,21 @@ re-implemented, never mocked.
 | Installable APK | ✅ **built and installed on device** — arm64 + x86_64, debug-signed |
 | Permission surface | ✅ on device: `INTERNET`, `ACCESS_NETWORK_STATE` only |
 | Embedded Tor (`libtor.so`) | ✅ **built from torproject.org sources in CI, bootstraps on device, exit verified as Tor** |
+| Bitcoin node | ✅ **BYO Bitcoin Core over Tor** — proven against a real regtest node published as an onion service |
+| obfs4 pluggable transport | ✅ **built from source, executes on device** (`WASABI_PT OK`); needs your bridge lines to stop looking like Tor |
 | Wallet UI (17 screens), sync, send/receive, CoinJoin | ❌ not built yet |
-| Bitcoin backend | ❌ undecided — the engine requires Bitcoin Core RPC (see `docs/02` §7) |
+
 
 On-device evidence from the emulator run (Android 12, x86_64), captured by CI:
 
 ```
-WASABI_SELFTEST OK | wallet create+recover OK (tb1q4hhkt82hy5a6zt3h4g7jrld8h7y4fvx9majhpl)
-WASABI_TOR OK | SOCKS5 up and exit verified as Tor (204.8.96.167)
-WASABI_POLICY OK | gate state and transport creation agree
+WASABI_SELFTEST OK | wallet create+recover OK (tb1q38du2fgqna8hx6jt682xw7t5chw7smsw0qpzap)
+WASABI_PT OK      | obfs4 transport executed from nativeLibraryDir (pid 2146)
+WASABI_TOR OK     | SOCKS5 up and exit verified as Tor (185.220.101.13)
+WASABI_POLICY OK  | gate state and transport creation agree
 ```
 
-Get the APK: [v0.3.0-tor-0.4.9](https://github.com/Joshbond123/wasabi-android-port/releases/tag/v0.3.0-tor-0.4.9)
+Get the APK: [v0.4.0-node-pt](https://github.com/Joshbond123/wasabi-android-port/releases/tag/v0.4.0-node-pt)
 (`arm64` for phones, `x86_64` for emulators, debug key — never use with real funds).
 
 **Tor is real and is the only way out.** The app compiles Tor 0.4.8.25 from official
@@ -38,6 +41,10 @@ network gate **closed** until `check.torproject.org` confirms the exit really is
 Outbound TCP happens only through an explicit SOCKS5 CONNECT callback that sends hostnames as
 `ATYP=0x03`, so DNS resolves inside Tor. Details and the four defects this took:
 [`docs/05-embedded-tor.md`](docs/05-embedded-tor.md).
+
+Your own Bitcoin Core node is the only backend, reached only through Tor, with the upstream
+`.onion`-only leak closed — [`docs/06-anonymity-boundary.md`](docs/06-anonymity-boundary.md),
+which also states plainly what obfs4 hides from an ISP and what it does not.
 
 ## What the APK actually does
 

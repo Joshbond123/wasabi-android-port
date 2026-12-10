@@ -205,3 +205,24 @@ Three real build defects were found and fixed in this loop (all recorded in git 
 | `48510045274` | ✅ 0.4.9.18 | ✅ | ✅ **`WASABI_TOR OK` (171.25.193.25)** | none — upgrade for the descriptor-protocol warning |
 
 Tor binaries are compiled from torproject.org tarballs inside CI; nothing prebuilt is vendored.
+
+### 7.2 BYO node over Tor + pluggable transport — run `48544187422` (all jobs green)
+
+| Job | Result |
+|---|---|
+| Build libtor.so (arm64-v8a, x86_64) | ✅ |
+| Build lyrebird obfs4 (arm64-v8a, x86_64) | ✅ |
+| Build APKs | ✅ policy suite **61 passed, 0 failed** |
+| Real Bitcoin Core node over real Tor | ✅ **9 passed** — bitcoind regtest at height 101 published as an onion service, read as `chain Regtest, height 101/101, verification 100.0%` |
+| Install + run on Android emulator | ✅ `WASABI_PT OK`, `WASABI_TOR OK`, `WASABI_POLICY OK` |
+
+Defects found and fixed on the way to that run:
+
+| Symptom | Real cause |
+|---|---|
+| CI job hung forever | the harness used `HttpListener`, which matches on the Host header and never surfaced a request addressed to a SOCKS-tunnelled name; replaced with a bare `TcpListener` + bounded waits |
+| `getbestblockhash` never answered (assertions for remote DNS and credentials still passed) | the fake SOCKS5 proxy pumped only one direction, so the reply never reached the client |
+| `exit code 134` in the node-over-Tor job | `HttpClient.Timeout` surfaced as `TaskCanceledException`, which `ProbeAsync` re-threw as if the caller had cancelled; now a retryable result, with a 45 s RPC timeout |
+| `android/amd64 requires external (cgo) linking` | Go's `GOOS=android` mandates cgo; a `CGO_ENABLED=0` `GOOS=linux` static binary is the correct build for Android |
+| `WASABI_PT SKIP | no obfs4 transport packaged` while the APK listing showed `lib/x86_64/libLyrebird.so` | the path was resolved only inside `StartAsync`, but the settings screen probes first — fixed in the constructor |
+| tor refused to start on the CI runner | hidden-service directory permissions (0700) and a SocksPort collision with the runner image's own tor (9050 → 19050) |
