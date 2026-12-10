@@ -13,38 +13,41 @@ re-implemented, never mocked.
 |---|---|
 | Genuine engine builds from source | ✅ verified, 0 warnings |
 | Genuine engine **runs on Android** (wallet create + recover, offline) | ✅ **asserted on an emulator in CI** — `WASABI_SELFTEST OK` |
-| Fail-closed Tor-only policy layer | ✅ 39/39 local assertions **+ on-device** `WASABI_POLICY OK` |
+| Fail-closed Tor-only policy layer | ✅ **51/51** assertions in CI **+ on-device** `WASABI_POLICY OK` |
 | Installable APK | ✅ **built and installed on device** — arm64 + x86_64, debug-signed |
 | Permission surface | ✅ on device: `INTERNET`, `ACCESS_NETWORK_STATE` only |
-| Embedded Tor (`libtor.so`) | ❌ **not shipped** — gate stays closed, app makes zero network calls |
+| Embedded Tor (`libtor.so`) | ✅ **built from torproject.org sources in CI, bootstraps on device, exit verified as Tor** |
 | Wallet UI (17 screens), sync, send/receive, CoinJoin | ❌ not built yet |
 | Bitcoin backend | ❌ undecided — the engine requires Bitcoin Core RPC (see `docs/02` §7) |
 
 On-device evidence from the emulator run (Android 12, x86_64), captured by CI:
 
 ```
-WASABI_SELFTEST OK | wallet create+recover OK (tb1qdavzkqhpd3w6x7ka0lnnn6eyd6s4zyj233h9mm)
-WASABI_POLICY OK | clearnet refused while Tor unavailable
+WASABI_SELFTEST OK | wallet create+recover OK (tb1q4hhkt82hy5a6zt3h4g7jrld8h7y4fvx9majhpl)
+WASABI_TOR OK | SOCKS5 up and exit verified as Tor (204.8.96.167)
+WASABI_POLICY OK | gate state and transport creation agree
 ```
 
-Get the APK: [releases](https://github.com/Joshbond123/wasabi-android-port/releases/tag/v0.1.0-dev)
+Get the APK: [v0.2.0-tor](https://github.com/Joshbond123/wasabi-android-port/releases/tag/v0.2.0-tor)
 (`arm64` for phones, `x86_64` for emulators, debug key — never use with real funds).
 
-The app deliberately ships **without** a Tor binary. The consequence is not a broken build:
-it is the required fail-closed behaviour. With no verified Tor transport, the gate never
-opens and the app refuses to create any HTTP or RPC transport. The APK proves the wallet
-engine is genuine and portable, and that the privacy gate holds — nothing more, and it says
-so on screen.
+**Tor is real and is the only way out.** The app compiles Tor 0.4.8.25 from official
+torproject.org tarballs (static OpenSSL 3.0.16 + libevent 2.1.12, NDK r30, API 26) for both
+ABIs in CI, ships it as `lib/<abi>/libtor.so`, spawns it with `posix_spawn`, and keeps the
+network gate **closed** until `check.torproject.org` confirms the exit really is a Tor exit.
+Outbound TCP happens only through an explicit SOCKS5 CONNECT callback that sends hostnames as
+`ATYP=0x03`, so DNS resolves inside Tor. Details and the four defects this took:
+[`docs/05-embedded-tor.md`](docs/05-embedded-tor.md).
 
 ## What the APK actually does
 
 1. Reuses the real engine offline: BIP39 mnemonic → BIP32 derivation via Wasabi's
    `KeyManager` → TestNet P2WPKH address, then recovers the wallet from the same mnemonic and
    asserts the fingerprint **and** address match (deterministic-recovery property).
-2. Starts the Android Tor supervisor, which validates `nativeLibraryDir/libtor.so` and fails
-   closed when it is absent.
-3. Attempts, on purpose, to build an HTTP transport while Tor is down and asserts that the
-   policy layer **refuses**. Result is logged as `WASABI_POLICY OK`.
+2. Starts the real Tor daemon from `nativeLibraryDir/libtor.so`, waits for a genuine SOCKS5
+   handshake, then for a verified Tor exit — and fails closed at every step.
+3. Attempts, on purpose, to build an HTTP transport while the gate is closed and asserts that
+   the policy layer **refuses**. Result is logged as `WASABI_POLICY OK`.
 4. Shows the real state on screen — never a fake "connected".
 
 ## Layout
@@ -53,7 +56,7 @@ so on screen.
 src/Wasabi.Port.Policy/     fail-closed layer (TorGate, FailClosedHttpClientFactory,
                             BitcoinRpcTransportPolicy, AndroidTorBinaryProvisioner)
 src/Wasabi.Android/         Android head (net11.0-android): Activity, Tor supervisor, self-test
-tests/policy-harness/       39-assertion suite run against the genuine engine
+tests/policy-harness/       51-assertion suite (incl. live SOCKS5 wire-format tests), run in CI
 scripts/fetch-upstream.sh   clones the pinned upstream commit into external/
 docs/                       upstream audit, port architecture, verification report, feature matrix
 .github/workflows/android.yml  builds arm64 + x86_64 APKs, then installs and asserts on an emulator

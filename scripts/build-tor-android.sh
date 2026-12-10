@@ -16,7 +16,7 @@ ABI="${1:?abi required: arm64-v8a | x86_64}"
 OUT="${2:?output dir required}"
 API="${ANDROID_API:-26}"
 
-TOR_VERSION="${TOR_VERSION:-0.4.8.25}"
+TOR_VERSION="${TOR_VERSION:-0.4.9.18}"
 OPENSSL_VERSION="${OPENSSL_VERSION:-3.0.16}"
 LIBEVENT_VERSION="${LIBEVENT_VERSION:-2.1.12-stable}"
 
