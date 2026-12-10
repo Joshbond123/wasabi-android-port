@@ -1,6 +1,6 @@
 # 05 — Embedded Tor: how it was built, what broke, what is proven
 
-Status: **working and verified on a device** (CI run `48508668855`, release `v0.2.0-tor`).
+Status: **working and verified on a device** — CI run `48510045274`, release `v0.3.0-tor-0.4.9`.
 Owner: this port. Upstream Wasabi is unchanged.
 
 ---
@@ -23,7 +23,7 @@ So the port compiles Tor from the official tarballs, for each Android ABI, insid
 
 ## 2. What is actually in the APK
 
-`lib/<abi>/libtor.so` — 6,310,584 bytes (arm64-v8a), 6,663,184 bytes (x86_64):
+`lib/<abi>/libtor.so` — ELF PIE, one per ABI, ~6.3 MB (arm64-v8a) / ~6.7 MB (x86_64):
 
 ```
 ELF 64-bit LSB pie executable, ARM aarch64 / x86-64, dynamically linked,
@@ -32,7 +32,7 @@ interpreter /system/bin/linker64, for Android 26, built by NDK r30, stripped
 
 Built by `scripts/build-tor-android.sh` from:
 
-* `https://dist.torproject.org/tor-0.4.8.25.tar.gz`
+* `https://dist.torproject.org/tor-0.4.9.18.tar.gz`
 * `https://www.openssl.org/source/openssl-3.0.16.tar.gz` (static, `no-shared no-tests no-legacy no-engine`)
 * `https://github.com/libevent/libevent/releases/download/release-2.1.12-stable/libevent-2.1.12-stable.tar.gz` (static)
 
@@ -99,49 +99,43 @@ a circuit, so a successful handshake was opening the gate during bootstrap. Fixe
 readiness (listener up) from bootstrap (verified exit) and keeping the application gate shut
 across both.
 
-### 4.5 Test harness had never run against the real projects
+### 4.5 Tor 0.4.8.25 is at the end of its descriptor-protocol support
+0.4.8.25 bootstrapped fine but logged: *"At least one protocol listed as recommended in the
+consensus is not supported by this version of Tor ... missing protocols are: Desc=3-4
+Microdesc=3"* — i.e. it works now and will stop working later. Moved `TOR_VERSION` to **0.4.9.18**
+and re-verified. The warning is gone and the binary reports
+`Tor 0.4.9.18 running on Linux with Libevent 2.1.12-stable, OpenSSL 3.0.16`.
+
+### 4.X Test harness had never run against the real projects
 `tests/policy-harness/policy-harness.csproj` referenced `../src/...` instead of `../../src/...`.
 MSBuild only emits `MSB9008` (a warning) and carries on, so the assertions were compiling without
 the policy or engine assemblies. Now fixed, and the suite runs in CI on every push.
 
 ## 5. Evidence
 
-From run `48508668855`, emulator API 31, artifact `emulator-evidence`:
+From run `48510045274`, emulator API 31, artifact `emulator-evidence`
+(saved in `evidence/v0.3.0-tor/`):
 
 ```
-I WasabiSelfTest: WASABI_SELFTEST OK | wallet create+recover OK (tb1q4hhkt82hy5a6zt3h4g7jrld8h7y4fvx9majhpl)
-I WasabiSelfTest: WASABI_TOR OK | SOCKS5 up and exit verified as Tor (204.8.96.167)
+I WasabiSelfTest: WASABI_SELFTEST OK | wallet create+recover OK (tb1qyrtzarqq00rae8pyd46dq7d23gz7qnchyfsxef)
+I WasabiSelfTest: WASABI_TOR OK | SOCKS5 up and exit verified as Tor (171.25.193.25)
 I WasabiSelfTest: WASABI_POLICY OK | gate state and transport creation agree
 ```
 
 Tor's own log (`files/tordata2/tor.log`, pulled with `run-as`):
 
 ```
-Bootstrapped 45% (requesting_descriptors) ...
+Tor 0.4.9.18 running on Linux with Libevent 2.1.12-stable, OpenSSL 3.0.16, ...
 Bootstrapped 75% (enough_dirinfo): Loaded enough directory info to build circuits
-Bootstrapped 90% (ap_handshake_done): Handshake finished with a relay to build circuits
 Bootstrapped 95% (circuit_create): Establishing a Tor circuit
 Bootstrapped 100% (done): Done
 ```
 
-Bootstrap took ~8 s. Policy suite: **51 passed, 0 failed**, including a live fake-SOCKS5 server
+Bootstrap took ~8 s on the 0.4.8 build and ~2 min on the 0.4.9 build (cold descriptor cache on a
+2-core emulator). Both were accepted only after `check.torproject.org` confirmed the exit. Policy suite: **51 passed, 0 failed**, including a live fake-SOCKS5 server
 assertion that the client offers `05 01 00` and sends the hostname with `ATYP=0x03`.
 
-## 6. Known limitation, stated plainly
-
-Tor 0.4.8.25 logs:
-
-```
-[warn] At least one protocol listed as recommended in the consensus is not supported
-by this version of Tor. ... The missing protocols are: Desc=3-4 Microdesc=3
-```
-
-0.4.8 is the end of that line; the network has moved to newer descriptor formats. It works today
-and will eventually stop working as a client. The build script takes `TOR_VERSION` as an
-override for exactly this reason; the 0.4.9 line (0.4.9.18 is the current tarball) is the next
-step, tracked in `docs/04`.
-
-## 7. What this does **not** claim
+## 6. What this does **not** claim
 
 * It does not make the user invisible to their ISP. Traffic is Tor traffic; Tor is recognisable as
   Tor unless a pluggable transport is in use, and pluggable transports reduce, not eliminate,

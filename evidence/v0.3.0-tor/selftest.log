@@ -1,0 +1,4 @@
+--------- beginning of main
+12-10 09:06:28.929  1831  1987 I WasabiSelfTest: WASABI_SELFTEST OK | wallet create+recover OK (tb1qyrtzarqq00rae8pyd46dq7d23gz7qnchyfsxef)
+12-10 09:08:28.144  1831  2180 I WasabiSelfTest: WASABI_TOR OK | SOCKS5 up and exit verified as Tor (171.25.193.25)
+12-10 09:08:28.150  1831  2180 I WasabiSelfTest: WASABI_POLICY OK | gate state and transport creation agree

@@ -48,3 +48,19 @@ Legend:
 | Foreground service / process-death recovery | **DESIGNED, not built** | architecture §6 |
 | Test suite (wallet/Tor leak/CoinJoin/Android) | **PARTIAL** | 39 policy assertions pass; all device, leak, wallet and CoinJoin tests NOT run |
 | Debug APK, installed and run on an emulator | **DONE** | `03-verification-report.md` §7; release-signed APK still outstanding |
+
+## Tor (updated 2026-12-10, release `v0.3.0-tor-0.4.9`)
+
+| Item | State | Evidence |
+|---|---|---|
+| Tor compiled from official sources per ABI | **DONE** | `scripts/build-tor-android.sh`, CI matrix job `tor` |
+| `libtor.so` packaged in the APK | **DONE** | `lib/arm64-v8a/libtor.so` (6.3 MB), `lib/x86_64/libtor.so` (6.7 MB) |
+| Tor spawned by the app (`posix_spawn`) | **DONE** | tor's own log at `files/tordata2/tor.log` inside the app sandbox |
+| Bootstrap reaches 100% | **DONE** | `Bootstrapped 100% (done)` on an API 31 emulator |
+| Exit verified as a real Tor exit | **DONE** | `WASABI_TOR OK | ... verified as Tor (171.25.193.25)` |
+| Gate closed until verification completes | **DONE** | code path in `TorSupervisor.StartAsync` + policy assertions |
+| DNS resolved inside Tor (no device resolver) | **DONE** | SOCKS5 `ATYP=0x03`, asserted against a live fake proxy |
+| Zero clearnet fallback | **DONE** | no proxy object, `UseProxy=false`, `ConnectCallback` is the only egress |
+| Pluggable transports (obfs4/Snowflake/bridges) | NOT STARTED | see `docs/02` §5 |
+| Tor lifecycle bound to a foreground service | NOT STARTED | next wave |
+| `Tor 0.4.9.18` reports Libevent 2.1.12, OpenSSL 3.0.16 | **DONE** | on-device log line |

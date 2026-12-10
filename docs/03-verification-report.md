@@ -185,8 +185,23 @@ Three real build defects were found and fixed in this loop (all recorded in git 
 
 ### Still NOT verified in CI
 
-- Tor bootstrap on device — impossible in this build: no `libtor.so` is packaged, so the gate is
-  correctly closed. The APK therefore makes **no** network request at all.
+- ~~Tor bootstrap on device~~ — **done** in `v0.3.0-tor-0.4.9` (see §7.1).
 - Sync, balance, send/receive, CoinJoin, background/process-death recovery, leak capture.
 - Release signing with a real key (the published APKs use the throwaway debug key).
 - Untrimmed debug APKs are ~46-50 MB because the engine is deliberately not trimmed.
+
+### 7.1 Tor milestone — runs after the APK milestone
+
+| Run | Tor built | APKs | Emulator gate | Defect found |
+|---|---|---|---|---|
+| `48503335800` | ❌ | — | — | tor `configure`: "could not find a properly named toolchain" → `--disable-tool-name-check` |
+| `48503678173` | ✅ compiled | — | — | `cp: cannot create 'out/libtor.so'` — relative output path after `cd` |
+| `48504020463` | ✅ | ❌ | — | `CS0118` — the libc `system()` P/Invoke was named `System`, colliding with the namespace |
+| `48504629981` | ✅ | ✅ | ❌ `WASABI_TOR FAIL` | tor binds SOCKS before it has a circuit, so the gate opened during bootstrap |
+| `48505703653` | ✅ | ✅ | ❌ `WASABI_TOR FAIL` | **the real bug**: `.NET WebProxy("socks5://")` sent an HTTP CONNECT to the SOCKS port (tor: "Socks version 67" = ASCII `C`) → replaced with an explicit SOCKS5 `ConnectCallback` |
+| `48507439639` | ✅ | ❌ | — | harness `ProjectReference` was `../src/…`, so the suite had never linked the real projects |
+| `48508046180` | ✅ | ❌ | — | collection expression inside an async lambda → `CS8030/CS8031` |
+| `48508668855` | ✅ 0.4.8.25 | ✅ | ✅ **`WASABI_TOR OK` (204.8.96.167)** | — (51/51 assertions) |
+| `48510045274` | ✅ 0.4.9.18 | ✅ | ✅ **`WASABI_TOR OK` (171.25.193.25)** | none — upgrade for the descriptor-protocol warning |
+
+Tor binaries are compiled from torproject.org tarballs inside CI; nothing prebuilt is vendored.
