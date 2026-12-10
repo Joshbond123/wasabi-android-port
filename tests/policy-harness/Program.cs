@@ -354,11 +354,14 @@ public static class Program
 			seenConnectHost.Enqueue(requestedHost);
 			await fromApp.WriteAsync(new byte[] { 0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0 });
 
-			// Tunnel to the fake node, exactly as tor would after resolving the name itself.
+			// Tunnel to the fake node, exactly as tor would after resolving the name itself, and
+			// pump BOTH directions — a one-way tunnel looks like a hang to the client.
 			using var toNode = new TcpClient();
 			await toNode.ConnectAsync(IPAddress.Loopback, httpPort);
 			NetworkStream nodeStream = toNode.GetStream();
-			await fromApp.CopyToAsync(nodeStream);
+			Task up = fromApp.CopyToAsync(nodeStream);
+			Task down = nodeStream.CopyToAsync(fromApp);
+			await Task.WhenAny(up, down);
 		});
 
 		var rpcGate = new TorGate(_ => Task.FromResult(true));
