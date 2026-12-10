@@ -270,7 +270,41 @@ public static class Program
 				}
 			}
 
-			byte[] payload = Encoding.UTF8.GetBytes("{\"result\":\"" + expectedHash + "\",\"error\":null,\"id\":1}");
+			// Bitcoin Core echoes the request id; NBitcoin rejects a reply with a different one,
+			// so read the body and mirror it rather than inventing an id.
+			int contentLength = 0;
+			foreach (string line in text.Split("\r\n"))
+			{
+				if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase) &&
+					int.TryParse(line["Content-Length:".Length..].Trim(), out int parsed))
+				{
+					contentLength = parsed;
+				}
+			}
+
+			string body = "";
+			if (contentLength > 0)
+			{
+				byte[] bodyBytes = new byte[contentLength];
+				int read = 0;
+				while (read < contentLength)
+				{
+					int n = await stream.ReadAsync(bodyBytes.AsMemory(read, contentLength - read));
+					if (n <= 0)
+					{
+						break;
+					}
+
+					read += n;
+				}
+
+				body = Encoding.UTF8.GetString(bodyBytes, 0, read);
+			}
+
+			var idMatch = System.Text.RegularExpressions.Regex.Match(body, "\\\"id\\\"\\s*:\\s*(\\d+)");
+			string id = idMatch.Success ? idMatch.Groups[1].Value : "1";
+
+			byte[] payload = Encoding.UTF8.GetBytes("{\"result\":\"" + expectedHash + "\",\"error\":null,\"id\":" + id + "}");
 			string responseHead =
 				"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " +
 				payload.Length + "\r\nConnection: close\r\n\r\n";
@@ -335,6 +369,10 @@ public static class Program
 			{
 				rpcHash = call.Result.ToString();
 				rpcWorked = true;
+			}
+			else if (call.IsFaulted)
+			{
+				Console.WriteLine($"       rpc error: {call.Exception?.GetBaseException().GetType().Name}: {call.Exception?.GetBaseException().Message}");
 			}
 		}
 		catch (Exception ex)
