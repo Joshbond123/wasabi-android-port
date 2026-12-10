@@ -370,7 +370,8 @@ public sealed class ScreenHost
 			{
 				try
 				{
-					FeeRate feeRate = FeeRate.FromSatoshisPerByte(long.Parse(FeeRateString));
+					// FeeRate(Money) is per kilo-byte: sat/vB * 1000.
+					FeeRate feeRate = new(Money.Satoshis(long.Parse(FeeRateString) * 1000));
 					uint256 txid = await _session
 						.SendAsync(PendingDestination, PendingAmount, feeRate, CancellationToken.None)
 						.ConfigureAwait(false);

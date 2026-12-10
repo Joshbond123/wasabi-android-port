@@ -135,8 +135,7 @@ public static class Program
 		RPCResponse destinationResponse = await rpc.SendCommandAsync("getnewaddress", CancellationToken.None).ConfigureAwait(false);
 		string destination = destinationResponse.Result!.ToObject<string>()!;
 
-		// FeeRate(Money) is per kilo-byte; the UI speaks sat/vB, so convert explicitly.
-		var feeRate = FeeRate.FromSatoshisPerByte(2);
+		var feeRate = new FeeRate(Money.Satoshis(2000)); // 2000 sat/kB == 2 sat/vB
 		const decimal sendAmount = 0.4m;
 
 		Transaction tx = await wallet
