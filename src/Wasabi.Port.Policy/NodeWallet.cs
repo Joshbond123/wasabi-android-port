@@ -230,9 +230,11 @@ public sealed class NodeWallet : IDisposable
 		// (external or change, segwit or taproot) and derives them from the decrypted master key.
 		// Hand-rolling this is exactly how you sign with the wrong key and get a witness that
 		// does not match the output — the node rejects it with 'witness program hash mismatch'.
+		// NBitcoin's Key is not an ISecret in this version, so wrap each one in a BitcoinSecret,
+		// which is what the transaction builder accepts.
 		ISecret[] secrets = _keys
 			.GetSecrets(_password, coins.Select(c => c.ScriptPubKey).ToArray())
-			.Cast<ISecret>()
+			.Select(k => (ISecret)new BitcoinSecret(k, _network))
 			.ToArray();
 
 		if (secrets.Length == 0)
