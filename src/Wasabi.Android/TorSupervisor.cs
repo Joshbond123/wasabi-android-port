@@ -56,6 +56,11 @@ public sealed class TorSupervisor
 		_cacheDir = context.CacheDir!.AbsolutePath;
 
 		Gate = new TorGate(ProbeSocksAsync);
+
+		// Resolved here as well as in StartAsync: the settings screen probes the transport before
+		// tor is ever started, and a null path there would report "not packaged" for an APK that
+		// does ship it.
+		TransportBinaryPath = ResolveTransportBinary();
 	}
 
 	public TorGate Gate { get; }
