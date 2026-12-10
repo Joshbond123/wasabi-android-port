@@ -368,6 +368,15 @@ public static class Program
 
 	private static void Section(string title) => Console.WriteLine("-- " + title);
 
+	private static int FreeTcpPort()
+	{
+		var probe = new TcpListener(IPAddress.Loopback, 0);
+		probe.Start();
+		int port = ((IPEndPoint)probe.LocalEndpoint).Port;
+		probe.Stop();
+		return port;
+	}
+
 	private static void Check(string what, bool condition)
 	{
 		if (condition)

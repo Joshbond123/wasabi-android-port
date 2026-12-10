@@ -255,6 +255,7 @@ jobs:
       - name: Publish the node as a Tor onion service
         run: |
           mkdir -p "$HOME/hs"
+          chmod 700 "$HOME/hs"
           {
             echo "SocksPort 9050"
             echo "HiddenServiceDir $HOME/hs"
