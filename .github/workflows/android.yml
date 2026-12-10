@@ -13,8 +13,40 @@ env:
   UPSTREAM_COMMIT: "0d5de0c87ca34299c945641a76444274d3ef81f3"
 
 jobs:
+  tor:
+    name: Build libtor.so (${{ matrix.abi }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, x86_64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Locate or install the Android NDK
+        run: |
+          set -euo pipefail
+          NDK_DIR=$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -1 || true)
+          if [ -z "${NDK_DIR:-}" ]; then
+            echo "No NDK present; installing one"
+            yes | sdkmanager --install "ndk;27.2.12479018" > /dev/null
+            NDK_DIR=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
+          fi
+          echo "ANDROID_NDK_ROOT=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "Using NDK: $NDK_DIR"
+
+      - name: Build tor for ${{ matrix.abi }}
+        run: bash scripts/build-tor-android.sh "${{ matrix.abi }}" out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libtor-${{ matrix.abi }}
+          path: out/libtor.so
+          if-no-files-found: error
+
   build:
     name: Build APKs (arm64 + x86_64)
+    needs: tor
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -63,6 +95,21 @@ jobs:
             -p:JavaSdkDirectory="$JAVA_HOME" \
             -p:AcceptAndroidSDKLicenses=True \
             -v minimal
+
+      - name: Fetch built libtor.so for both ABIs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: libtor-*
+          path: native
+
+      - name: Install libtor.so into the app
+        run: |
+          set -euo pipefail
+          mkdir -p src/Wasabi.Android/lib/arm64-v8a src/Wasabi.Android/lib/x86_64
+          cp native/libtor-arm64-v8a/libtor.so src/Wasabi.Android/lib/arm64-v8a/libtor.so
+          cp native/libtor-x86_64/libtor.so src/Wasabi.Android/lib/x86_64/libtor.so
+          ls -l src/Wasabi.Android/lib/*/libtor.so
+          file src/Wasabi.Android/lib/*/libtor.so
 
       - name: Build Debug APKs
         run: |
@@ -133,15 +180,17 @@ jobs:
             adb install -r "$(ls apk/*x64*.apk | head -1)"
             adb shell pm list packages | grep io.wasabiwallet.android
             adb shell am start -n io.wasabiwallet.android/io.wasabiwallet.android.MainActivity
-            sleep 40
+            for i in $(seq 1 45); do sleep 6; adb logcat -d -s "WasabiSelfTest:*" | grep -q "WASABI_POLICY" && break; done
             adb logcat -d -s "WasabiSelfTest:*" > selftest.log || true
             adb logcat -d > full-logcat.txt || true
             echo "----- on-device self-test output -----"
             cat selftest.log
             echo "-------------------------------------"
             grep -q "WASABI_SELFTEST OK" selftest.log
+            grep -q "WASABI_TOR OK" selftest.log
             grep -q "WASABI_POLICY OK" selftest.log
             adb shell dumpsys package io.wasabiwallet.android | grep -E "versionName|INTERNET|ACCESS_NETWORK_STATE"
+            adb shell run-as io.wasabiwallet.android ls -l lib/arm64-v8a lib/x86_64 2>/dev/null || true
             adb exec-out screencap -p > device-screen.png || true
 
       - uses: actions/upload-artifact@v4

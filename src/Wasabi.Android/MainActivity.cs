@@ -1,4 +1,5 @@
 using System;
+using System.Net.Http;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -6,17 +7,17 @@ using Android.App;
 using Android.OS;
 using Android.Util;
 using Android.Widget;
+using WalletWasabi.Models;
 using Wasabi.Port.Policy;
 
 namespace Wasabi.Android;
 
 /// <summary>
-/// Diagnostic entry screen.
+/// Diagnostic entry screen for the Wasabi Android port.
 /// <para>
-/// This is intentionally <b>not</b> a wallet UI. It renders only facts this build can
-/// actually establish on the device: whether the genuine engine runs, whether a Tor
-/// transport exists, and whether the network gate is closed. Anything the port cannot
-/// yet do is displayed as unavailable rather than simulated.
+/// It reports only facts this build can establish on the device: the genuine engine runs,
+/// whether embedded Tor started and was verified, and whether the network gate behaves
+/// correctly in whatever state Tor is in. Nothing is simulated.
 /// </para>
 /// </summary>
 [Activity(
@@ -39,10 +40,7 @@ public sealed class MainActivity : Activity
 
 		_tor = new TorSupervisor(this);
 
-		var layout = new LinearLayout(this)
-		{
-			Orientation = Orientation.Vertical,
-		};
+		var layout = new LinearLayout(this) { Orientation = Orientation.Vertical };
 		layout.SetPadding(48, 72, 48, 48);
 
 		var title = new TextView(this) { TextSize = 24f };
@@ -50,7 +48,7 @@ public sealed class MainActivity : Activity
 		layout.AddView(title);
 
 		var subtitle = new TextView(this) { TextSize = 13f };
-		subtitle.Text = "Genuine Wasabi engine, fail-closed Tor-only networking.";
+		subtitle.Text = "Genuine Wasabi engine. All traffic goes through embedded Tor.";
 		layout.AddView(subtitle);
 
 		_torStateLabel = new TextView(this) { TextSize = 18f };
@@ -58,7 +56,7 @@ public sealed class MainActivity : Activity
 		layout.AddView(_torStateLabel);
 
 		var runButton = new Button(this);
-		runButton.Text = "Run on-device diagnostics";
+		runButton.Text = "Start Tor and run diagnostics";
 		runButton.Click += (_, _) => RunDiagnostics();
 		layout.AddView(runButton);
 
@@ -66,7 +64,9 @@ public sealed class MainActivity : Activity
 		_details.SetPadding(0, 32, 0, 0);
 		layout.AddView(_details);
 
-		SetContentView(new ScrollView(this) { }.Also(scroll => scroll.AddView(layout)));
+		var scroll = new ScrollView(this);
+		scroll.AddView(layout);
+		SetContentView(scroll);
 
 		RenderTorState();
 		RunDiagnostics();
@@ -74,7 +74,7 @@ public sealed class MainActivity : Activity
 
 	private void RunDiagnostics()
 	{
-		_details.Text = "Running…";
+		_details.Text = "Starting…";
 
 		_ = Task.Run(async () =>
 		{
@@ -86,54 +86,62 @@ public sealed class MainActivity : Activity
 			report.AppendLine(EngineSelfTest.Format(wallet.Lines));
 			Log.Info(LogTag, EngineSelfTest.ToMarker(wallet));
 
-			// 2. Tor transport. Expected to be unavailable in this build: no libtor.so is shipped.
-			TorGateState state;
+			// 2. Embedded Tor: spawn libtor.so, wait for SOCKS5, verify the exit really is Tor.
+			TorStartResult tor;
 			try
 			{
-				using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-				state = await _tor.TryStartAsync(cts.Token).ConfigureAwait(false);
+				using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+				tor = await _tor.StartAsync(cts.Token).ConfigureAwait(false);
 			}
 			catch (System.OperationCanceledException)
 			{
-				state = _tor.Gate.State;
+				tor = new TorStartResult(false, _tor.Gate.State, null, "cancelled", _tor.TorBinaryPath);
 			}
 
-			report.AppendLine("── Tor transport ──");
-			report.AppendLine($"gate state        : {state}");
-			report.AppendLine($"libtor.so         : {_tor.TorBinaryPath ?? "(not packaged)"}");
-			report.AppendLine($"nativeLibraryDir  : {ApplicationInfo!.NativeLibraryDir}");
-			if (_tor.UnavailableReason is { } reason)
-			{
-				report.AppendLine($"reason            : {reason}");
-			}
+			report.AppendLine("── Embedded Tor ──");
+			report.AppendLine($"gate state        : {tor.State}");
+			report.AppendLine($"libtor.so         : {tor.BinaryPath ?? "(not packaged)"}");
+			report.AppendLine($"tor pid           : {_tor.TorPid}");
+			report.AppendLine($"exit ip           : {tor.ExitIp ?? "(not verified)"}");
+			report.AppendLine($"detail            : {tor.Detail}");
+			report.AppendLine($"data directory    : {_tor.DataDirectory}");
 
-			// 3. Fail-closed proof: while Tor is down, the policy layer must refuse to build a transport.
-			bool trafficBlocked;
-			string gateDetail;
+			Log.Info(LogTag, tor.Ok
+				? $"WASABI_TOR OK | SOCKS5 up and exit verified as Tor ({tor.ExitIp})"
+				: $"WASABI_TOR FAIL | {tor.Detail}");
+
+			// 3. Policy behaves correctly for whatever state Tor ended up in.
+			bool gateOpen = _tor.Gate.State == TorGateState.Connected;
+			bool policyOk;
+			string policyDetail;
+
 			try
 			{
-				_ = FailClosedHttpClientFactory.Create(
-					WalletWasabi.Models.TorMode.Enabled,
-					new Uri($"socks5://127.0.0.1:{WalletWasabi.Tor.TorSettings.DefaultSocksPort}"),
-					_tor.Gate).CreateClient("diagnostic");
+				using HttpClient client = FailClosedHttpClientFactory
+					.Create(TorMode.Enabled, _tor.SocksProxyUri, _tor.Gate)
+					.CreateClient("policy-probe");
 
-				trafficBlocked = false;
-				gateDetail = "FAIL: a clearnet-capable client was created while Tor was down";
+				policyOk = gateOpen;
+				policyDetail = gateOpen
+					? "transport allowed — Tor is connected and verified"
+					: "DEFECT: transport was created while Tor was unavailable";
 			}
 			catch (ClearnetBlockedException ex)
 			{
-				trafficBlocked = true;
-				gateDetail = "blocked as required: " + ex.Message;
+				policyOk = !gateOpen;
+				policyDetail = gateOpen
+					? "DEFECT: transport refused while Tor was connected"
+					: "refused as required: " + ex.Message;
 			}
 
 			report.AppendLine("── Network policy ──");
-			report.AppendLine($"clearnet attempts : {(trafficBlocked ? "REFUSED (fail-closed)" : "ALLOWED — DEFECT")}");
-			report.AppendLine(gateDetail);
-			report.AppendLine($"raw socket policy : no direct socket is opened by this app except the loopback SOCKS probe");
+			report.AppendLine($"clearnet transport : {(gateOpen ? "unreachable by construction (SOCKS5 only)" : "refused (fail-closed)")}");
+			report.AppendLine(policyDetail);
+			report.AppendLine($"socks5 endpoint    : {_tor.SocksProxyUri}");
 
-			Log.Info(LogTag, trafficBlocked
-				? "WASABI_POLICY OK | clearnet refused while Tor unavailable"
-				: "WASABI_POLICY FAIL | clearnet transport was created");
+			Log.Info(LogTag, policyOk
+				? "WASABI_POLICY OK | gate state and transport creation agree"
+				: "WASABI_POLICY FAIL | gate state and transport creation disagree");
 
 			string text = report.ToString();
 			RunOnUiThread(() =>
@@ -146,28 +154,17 @@ public sealed class MainActivity : Activity
 
 	private void RenderTorState()
 	{
-		TorGateState state = _tor.Gate.State;
-
-		(string headline, string detail) = state switch
+		(string headline, string detail) = _tor.Gate.State switch
 		{
-			TorGateState.Connected => ("Tor: connected", "Wallet networking is permitted."),
+			TorGateState.Connected => ("Tor: connected", "Networking permitted through the Tor transport."),
 			TorGateState.NotStarted => ("Tor: not started", "No network activity has occurred."),
-			TorGateState.Starting => ("Tor: starting", "Preparing the Tor transport…"),
-			TorGateState.Bootstrapping => ("Tor: bootstrapping", "Establishing a circuit…"),
+			TorGateState.Starting => ("Tor: starting", "Launching the embedded Tor binary…"),
+			TorGateState.Bootstrapping => ("Tor: bootstrapping", "Building a circuit…"),
 			TorGateState.Reconnecting => ("Tor: reconnecting", "Circuit lost; rebuilding…"),
 			_ => ("Tor connection unavailable",
 				"All network activity has been paused to protect your privacy."),
 		};
 
 		_torStateLabel.Text = headline + "\n" + detail;
-	}
-}
-
-internal static class ViewExtensions
-{
-	public static T Also<T>(this T value, Action<T> action)
-	{
-		action(value);
-		return value;
 	}
 }

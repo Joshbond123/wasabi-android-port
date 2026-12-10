@@ -1,6 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Android.Content;
@@ -9,66 +13,168 @@ using Wasabi.Port.Policy;
 
 namespace Wasabi.Android;
 
+public sealed record TorStartResult(
+	bool Ok,
+	TorGateState State,
+	string? ExitIp,
+	string Detail,
+	string? BinaryPath);
+
 /// <summary>
-/// Owns the Android Tor lifecycle for the port.
+/// Owns the embedded Tor lifecycle on Android.
 /// <para>
-/// This is the mobile counterpart of upstream's <c>Global.StartTorProcessManagerAsync</c>.
-/// It deliberately does <b>not</b> start Tor yet: launching Tor on Android requires a
-/// statically linked <c>jniLibs/arm64-v8a/libtor.so</c>, which this build does not ship.
-/// Consequently the gate stays closed and <b>no</b> network request of any kind is issued.
-/// That is the required fail-closed behaviour, not a bug.
+/// Upstream Wasabi starts tor with <c>System.Diagnostics.Process</c>. That API is not usable on
+/// Android, and Android 10+ additionally forbids <c>execve</c> outside <c>nativeLibraryDir</c>.
+/// So the binary is shipped as <c>jniLibs/&lt;abi&gt;/libtor.so</c> and spawned with libc
+/// <c>posix_spawn</c> (falling back to <c>system()</c>). Everything else — the SOCKS5 port
+/// convention (37150), the readiness handshake, the data directory layout — follows upstream
+/// <c>TorSettings</c> / <c>TorProcessManager</c>.
+/// </para>
+/// <para>
+/// Fail-closed rule: the network gate is opened only after a successful SOCKS5 handshake
+/// <b>and</b> a live check that the exit node really is Tor. If the exit check fails, the gate
+/// is closed again immediately.
 /// </para>
 /// </summary>
 public sealed class TorSupervisor
 {
+	/// <summary>Real Tor Project endpoint that reports whether the caller is using Tor.</summary>
+	private const string TorCheckUrl = "https://check.torproject.org/api/ip";
+
 	private readonly string _nativeLibraryDir;
 	private readonly string _filesDir;
+	private readonly string _cacheDir;
 
 	public TorSupervisor(Context context)
 	{
 		ArgumentNullException.ThrowIfNull(context);
 
-		// nativeLibraryDir is the only location Android 10+ allows execve() from.
 		_nativeLibraryDir = context.ApplicationInfo!.NativeLibraryDir ?? string.Empty;
 		_filesDir = context.FilesDir!.AbsolutePath;
+		_cacheDir = context.CacheDir!.AbsolutePath;
 
 		Gate = new TorGate(ProbeSocksAsync);
 	}
 
-	/// <summary>The single authority on whether this app may touch the network.</summary>
 	public TorGate Gate { get; }
 
-	/// <summary>Result of checking for a packaged Tor binary; null when unavailable.</summary>
+	public Uri SocksProxyUri { get; } = new($"socks5://127.0.0.1:{TorSettings.DefaultSocksPort}");
+
 	public string? TorBinaryPath { get; private set; }
 
-	/// <summary>Human-readable reason the Tor transport is not available.</summary>
-	public string? UnavailableReason { get; private set; }
+	public int TorPid { get; private set; }
 
-	/// <param name="cancellationToken">Cancellation for the readiness attempt.</param>
-	public async Task<TorGateState> TryStartAsync(CancellationToken cancellationToken)
+	public string DataDirectory => System.IO.Path.Combine(_filesDir, "tordata2");
+
+	public async Task<TorStartResult> StartAsync(CancellationToken cancellationToken)
 	{
 		Gate.MarkStarting();
 
+		// 1. The binary must exist in an executable location, or nothing else is attempted.
 		try
 		{
 			TorBinaryPath = AndroidTorBinaryProvisioner.ValidateBinary(_nativeLibraryDir, _filesDir);
-			UnavailableReason = null;
 		}
 		catch (Exception ex)
 		{
-			TorBinaryPath = null;
-			UnavailableReason = ex.Message;
 			Gate.MarkUnavailable(ex.Message);
-			return Gate.State;
+			return new TorStartResult(false, Gate.State, null, ex.Message, null);
 		}
 
-		// A real SOCKS5 handshake decides whether Tor is up — never a cached flag.
-		return await Gate.TryOpenAsync(cancellationToken).ConfigureAwait(false);
+		// 2. Spawn tor.
+		if (!TrySpawnTor(TorBinaryPath, out string spawnDetail))
+		{
+			Gate.MarkUnavailable(spawnDetail);
+			return new TorStartResult(false, Gate.State, null, spawnDetail, TorBinaryPath);
+		}
+
+		// 3. Wait for the SOCKS5 listener and open the gate on a real handshake.
+		TorGateState state = await WaitForSocksAsync(cancellationToken).ConfigureAwait(false);
+		if (state != TorGateState.Connected)
+		{
+			return new TorStartResult(false, state, null, Gate.LastError ?? "Tor did not become ready.", TorBinaryPath);
+		}
+
+		// 4. Prove the exit is really Tor. Traffic is only allowed after this succeeds.
+		(bool isTor, string exitIp, string detail) = await VerifyExitIsTorAsync(cancellationToken).ConfigureAwait(false);
+		if (!isTor)
+		{
+			Gate.MarkUnavailable($"Tor exit verification failed: {detail}");
+			return new TorStartResult(false, Gate.State, exitIp, detail, TorBinaryPath);
+		}
+
+		return new TorStartResult(true, Gate.State, exitIp, $"exit verified as Tor ({exitIp})", TorBinaryPath);
+	}
+
+	private async Task<TorGateState> WaitForSocksAsync(CancellationToken cancellationToken)
+	{
+		// Bootstrap typically takes 5-40 s on mobile networks; allow plenty of headroom.
+		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+		timeout.CancelAfter(TimeSpan.FromSeconds(150));
+
+		while (!timeout.IsCancellationRequested)
+		{
+			try
+			{
+				TorGateState state = await Gate.TryOpenAsync(timeout.Token).ConfigureAwait(false);
+				if (state == TorGateState.Connected)
+				{
+					return state;
+				}
+			}
+			catch (System.OperationCanceledException)
+			{
+				break;
+			}
+
+			try
+			{
+				await Task.Delay(TimeSpan.FromSeconds(2), timeout.Token).ConfigureAwait(false);
+			}
+			catch (System.OperationCanceledException)
+			{
+				break;
+			}
+		}
+
+		Gate.MarkUnavailable("Tor SOCKS port did not become available in time.");
+		return Gate.State;
+	}
+
+	/// <summary>
+	/// One HTTPS GET to the Tor Project, through the app's own fail-closed SOCKS5 factory.
+	/// Proves end-to-end: proxy reachable, circuit built, remote DNS, and the exit really is Tor.
+	/// </summary>
+	private async Task<(bool IsTor, string ExitIp, string Detail)> VerifyExitIsTorAsync(CancellationToken cancellationToken)
+	{
+		try
+		{
+			using HttpClient client = FailClosedHttpClientFactory
+				.Create(WalletWasabi.Models.TorMode.Enabled, SocksProxyUri, Gate)
+				.CreateClient("tor-exit-check");
+
+			client.Timeout = TimeSpan.FromSeconds(60);
+			client.DefaultRequestHeaders.UserAgent.Clear();
+
+			string json = await client.GetStringAsync(TorCheckUrl, cancellationToken).ConfigureAwait(false);
+
+			using JsonDocument document = JsonDocument.Parse(json);
+			JsonElement root = document.RootElement;
+
+			bool isTor = root.TryGetProperty("IsTor", out JsonElement torElement) && torElement.ValueKind == JsonValueKind.True;
+			string ip = root.TryGetProperty("IP", out JsonElement ipElement) ? ipElement.GetString() ?? "" : "";
+
+			return (isTor, ip, isTor ? "Tor Project confirms IsTor=true" : "Tor Project reports IsTor=false; refusing to enable networking");
+		}
+		catch (Exception ex)
+		{
+			return (false, "", $"{ex.GetType().Name}: {ex.Message}");
+		}
 	}
 
 	/// <summary>
 	/// Genuine SOCKS5 greeting against the local Tor proxy, mirroring
-	/// <c>TorProcessManager.IsTorRunningAsync</c> (no-auth offer <c>05 01 00</c>, expect <c>05 00</c>).
+	/// <c>TorProcessManager.IsTorRunningAsync</c> (offer no-auth <c>05 01 00</c>, expect <c>05 00</c>).
 	/// </summary>
 	private static async Task<bool> ProbeSocksAsync(CancellationToken cancellationToken)
 	{
@@ -87,6 +193,107 @@ public sealed class TorSupervisor
 		return response[0] == 0x05 && response[1] == 0x00;
 	}
 
-	/// <summary>Called from the Android connectivity callback: any network change closes the gate.</summary>
+	private bool TrySpawnTor(string binaryPath, out string detail)
+	{
+		System.IO.Directory.CreateDirectory(DataDirectory);
+
+		string[] args =
+		[
+			binaryPath,
+			"--SocksPort", TorSettings.DefaultSocksPort.ToString(),
+			"--DataDirectory", DataDirectory,
+			"--ClientOnly", "1",
+			"--AvoidDiskWrites", "0",
+			"--SafeLogging", "1",
+			"--Log", "notice stdout",
+		];
+
+		// 1st attempt: posix_spawn (no shell involved).
+		try
+		{
+			int status = PosixSpawn(out int pid, binaryPath, args, _cacheDir);
+			if (status == 0 && pid > 0)
+			{
+				TorPid = pid;
+				detail = $"tor spawned via posix_spawn (pid {pid})";
+				return true;
+			}
+
+			detail = $"posix_spawn returned {status}";
+		}
+		catch (Exception ex)
+		{
+			detail = $"posix_spawn threw {ex.GetType().Name}: {ex.Message}";
+		}
+
+		// 2nd attempt: shell background launch.
+		try
+		{
+			string command = $"\"{binaryPath}\" --SocksPort {TorSettings.DefaultSocksPort} " +
+				$"--DataDirectory \"{DataDirectory}\" --ClientOnly 1 --AvoidDiskWrites 0 " +
+				"--SafeLogging 1 --Log \"notice stdout\" > /dev/null 2>&1 &";
+
+			int rc = System(command);
+			if (rc == 0)
+			{
+				TorPid = -1;
+				detail = $"tor launched via system() (shell); earlier posix_spawn failure: {detail}";
+				return true;
+			}
+
+			detail += $"; system() returned {rc}";
+			return false;
+		}
+		catch (Exception ex)
+		{
+			detail += $"; system() threw {ex.GetType().Name}: {ex.Message}";
+			return false;
+		}
+	}
+
+	private static int PosixSpawn(out int pid, string path, string[] argv, string tmpDir)
+	{
+		var allocated = new List<IntPtr>();
+		try
+		{
+			IntPtr[] ToArray(string[] items)
+			{
+				var pointers = new List<IntPtr>(items.Length + 1);
+				foreach (string item in items)
+				{
+					IntPtr pointer = Marshal.StringToHGlobalAnsi(item);
+					allocated.Add(pointer);
+					pointers.Add(pointer);
+				}
+
+				pointers.Add(IntPtr.Zero);
+				return pointers.ToArray();
+			}
+
+			IntPtr[] argvPointers = ToArray(argv);
+			IntPtr[] envPointers = ToArray(
+			[
+				"PATH=/system/bin:/system/xbin",
+				$"HOME={tmpDir}",
+				$"TMPDIR={tmpDir}",
+			]);
+
+			return posix_spawn(out pid, path, IntPtr.Zero, IntPtr.Zero, argvPointers, envPointers);
+		}
+		finally
+		{
+			foreach (IntPtr pointer in allocated)
+			{
+				Marshal.FreeHGlobal(pointer);
+			}
+		}
+	}
+
+	[DllImport("libc", SetLastError = true)]
+	private static extern int posix_spawn(out int pid, string path, IntPtr fileActions, IntPtr attrp, IntPtr[] argv, IntPtr[] envp);
+
+	[DllImport("libc", SetLastError = true)]
+	private static extern int system(string command);
+
 	public void OnConnectivityChanged(string reason) => Gate.MarkUnavailable(reason);
 }
