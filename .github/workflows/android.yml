@@ -277,7 +277,7 @@ jobs:
         run: |
           mkdir -p "$HOME/btc"
           bitcoind -regtest -datadir="$HOME/btc" -rpcuser=alice -rpcpassword=s3cret \
-            -rpcallowip=127.0.0.1 -rpcbind=127.0.0.1 -rpcport=18443 -fallbackfee=0.0002 -daemon
+            -rpcallowip=127.0.0.1 -rpcbind=127.0.0.1 -rpcport=18443 -fallbackfee=0.0002 -txindex=1 -daemon
           for i in $(seq 1 60); do
             bitcoin-cli -regtest -datadir="$HOME/btc" -rpcuser=alice -rpcpassword=s3cret -rpcport=18443 getblockcount >/dev/null 2>&1 && break
             sleep 1
