@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sampled from the upstream logo background. -->
+    <color name="ic_launcher_background">#252525</color>
+</resources>

@@ -15,4 +15,15 @@ using Android.App;
 // Privacy hardening baked into the generated manifest:
 //  - allowBackup=false          : wallet files never leave the device via cloud backup
 //  - usesCleartextTraffic=false : the OS itself blocks cleartext HTTP
-[assembly: Application(AllowBackup = false, UsesCleartextTraffic = false, Label = "Wasabi Wallet")]
+//
+//  - icon/roundIcon     : the genuine upstream Wasabi artwork, generated from
+//                         Contrib/Assets/WasabiLogo256.png by scripts/make-launcher-icon.py.
+//                         Adaptive (API 26+), themed/monochrome (API 33+), and legacy bitmaps for
+//                         older devices. v0.5.0 shipped with no icon attribute at all, so Android
+//                         showed its generic placeholder.
+[assembly: Application(
+    AllowBackup = false,
+    UsesCleartextTraffic = false,
+    Label = "Wasabi Wallet",
+    Icon = "@mipmap/ic_launcher",
+    RoundIcon = "@mipmap/ic_launcher_round")]

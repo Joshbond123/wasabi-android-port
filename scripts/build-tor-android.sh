@@ -9,28 +9,32 @@
 # must be named libtor.so, be statically linked, and be shipped inside the APK.
 #
 # Usage: build-tor-android.sh <abi> <output-dir>
-#   abi: arm64-v8a | x86_64
+#   abi: arm64-v8a | armeabi-v7a | x86_64
 set -euo pipefail
 
-ABI="${1:?abi required: arm64-v8a | x86_64}"
+ABI="${1:?abi required: arm64-v8a | armeabi-v7a | x86_64}"
 OUT="${2:?output dir required}"
-API="${ANDROID_API:-26}"
+API="${ANDROID_API:-24}"
 
 TOR_VERSION="${TOR_VERSION:-0.4.9.18}"
 OPENSSL_VERSION="${OPENSSL_VERSION:-3.0.16}"
 LIBEVENT_VERSION="${LIBEVENT_VERSION:-2.1.12-stable}"
 
 case "$ABI" in
-  arm64-v8a) HOST=aarch64-linux-android; OPENSSL_TARGET=android-arm64;  NDK_ARCH=aarch64 ;;
-  x86_64)    HOST=x86_64-linux-android;  OPENSSL_TARGET=android-x86_64; NDK_ARCH=x86_64  ;;
+  arm64-v8a)   CC_PREFIX=aarch64-linux-android;      HOST=aarch64-linux-android; OPENSSL_TARGET=android-arm64;  NDK_ARCH=aarch64 ;;
+  # 32-bit ARM: the ABI most entry-level phones actually run. The NDK names its compiler
+  # "armv7a-linux-androideabi<API>-clang" while autoconf wants the "arm-linux-androideabi"
+  # triplet, so the two strings are kept apart instead of being forced to match.
+  armeabi-v7a) CC_PREFIX=armv7a-linux-androideabi;   HOST=arm-linux-androideabi; OPENSSL_TARGET=android-arm;    NDK_ARCH=arm     ;;
+  x86_64)      CC_PREFIX=x86_64-linux-android;      HOST=x86_64-linux-android;  OPENSSL_TARGET=android-x86_64; NDK_ARCH=x86_64  ;;
   *) echo "unsupported abi: $ABI"; exit 2 ;;
 esac
 
 : "${ANDROID_NDK_ROOT:?ANDROID_NDK_ROOT must be set}"
 TOOLCHAIN="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64"
 export PATH="$TOOLCHAIN/bin:$PATH"
-export CC="$TOOLCHAIN/bin/${HOST}${API}-clang"
-export CXX="$TOOLCHAIN/bin/${HOST}${API}-clang++"
+export CC="$TOOLCHAIN/bin/${CC_PREFIX}${API}-clang"
+export CXX="$TOOLCHAIN/bin/${CC_PREFIX}${API}-clang++"
 export AR="$TOOLCHAIN/bin/llvm-ar"
 export RANLIB="$TOOLCHAIN/bin/llvm-ranlib"
 export STRIP="$TOOLCHAIN/bin/llvm-strip"
@@ -45,7 +49,7 @@ WORK="$(mktemp -d)"
 PREFIX="$WORK/prefix"
 mkdir -p "$PREFIX" "$OUT"
 echo "== tor $TOR_VERSION | openssl $OPENSSL_VERSION | libevent $LIBEVENT_VERSION =="
-echo "== abi $ABI host $HOST api $API =="
+echo "== abi $ABI cc-prefix $CC_PREFIX host $HOST api $API =="
 echo "== cc: $CC =="
 "$CC" --version | head -1
 

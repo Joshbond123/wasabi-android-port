@@ -67,7 +67,7 @@ public static class AndroidTorBinaryProvisioner
 		{
 			throw new FileNotFoundException(
 				$"Bundled Tor binary '{NativeLibraryFileName}' was not found in '{nativeLibraryDir}'. " +
-				$"The {PrimaryAbi} build cannot start Tor, so no network activity is permitted.",
+				"The APK does not carry a Tor binary for this device's ABI, so no network activity is permitted.",
 				path);
 		}
 

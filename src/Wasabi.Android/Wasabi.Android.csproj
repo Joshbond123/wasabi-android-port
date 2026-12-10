@@ -12,7 +12,19 @@
 
   <PropertyGroup>
     <TargetFramework>net11.0-android</TargetFramework>
-    <SupportedOSPlatformVersion>26</SupportedOSPlatformVersion>
+    <!-- 24 is the floor .NET 11 Android (CoreCLR) supports, and it is what a 32-bit device with an
+         older Android can still run. tor/OpenSSL/libevent are compiled for the same API level. -->
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+
+    <!--
+      Shipping only arm64-v8a is what made the v0.5.0 APK refuse to install on real phones:
+      .NET 9+ defaults RuntimeIdentifiers to android-arm64;android-x64, and a large share of
+      entry-level devices (Android Go, many Tecno/Infinix/itel models) run a 32-bit ARM userland.
+      One universal APK carrying all three ABIs installs on phones, tablets and emulators.
+      Cost: the APK is bigger. Benefit: it installs at all.
+    -->
+    <RuntimeIdentifiers>android-arm;android-arm64;android-x64</RuntimeIdentifiers>
+    <AndroidCreatePackagePerAbi>false</AndroidCreatePackagePerAbi>
     <OutputType>Exe</OutputType>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
@@ -20,8 +32,8 @@
 
     <ApplicationId>io.wasabiwallet.android</ApplicationId>
     <ApplicationTitle>Wasabi Wallet</ApplicationTitle>
-    <ApplicationVersion>1</ApplicationVersion>
-    <ApplicationDisplayVersion>0.1.0-dev</ApplicationDisplayVersion>
+    <ApplicationVersion>6</ApplicationVersion>
+    <ApplicationDisplayVersion>0.5.1</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
 
     <!--
@@ -40,6 +52,13 @@
     Android 10+ permits executing a binary from, so the name and location are mandatory.
   -->
   <ItemGroup>
+    <!-- 32-bit ARM first: this is the ABI whose absence broke installation on real phones. -->
+    <AndroidNativeLibrary Include="lib\armeabi-v7a\libtor.so" Condition="Exists('lib\armeabi-v7a\libtor.so')">
+      <Abi>armeabi-v7a</Abi>
+    </AndroidNativeLibrary>
+    <AndroidNativeLibrary Include="lib\armeabi-v7a\libLyrebird.so" Condition="Exists('lib\armeabi-v7a\libLyrebird.so')">
+      <Abi>armeabi-v7a</Abi>
+    </AndroidNativeLibrary>
     <AndroidNativeLibrary Include="lib\arm64-v8a\libtor.so" Condition="Exists('lib\arm64-v8a\libtor.so')">
       <Abi>arm64-v8a</Abi>
     </AndroidNativeLibrary>

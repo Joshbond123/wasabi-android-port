@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        abi: [arm64-v8a, x86_64]
+        abi: [arm64-v8a, armeabi-v7a, x86_64]
     steps:
       - uses: actions/checkout@v4
 
@@ -51,7 +51,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        abi: [arm64-v8a, x86_64]
+        abi: [arm64-v8a, armeabi-v7a, x86_64]
     steps:
       - uses: actions/checkout@v4
 
@@ -72,7 +72,7 @@ jobs:
           if-no-files-found: error
 
   build:
-    name: Build APKs (arm64 + x86_64)
+    name: Build APK (arm64 + armeabi-v7a + x86_64)
     needs: [tor, pluggable-transport]
     runs-on: ubuntu-latest
     steps:
@@ -142,42 +142,57 @@ jobs:
       - name: Install libtor.so and libLyrebird.so into the app
         run: |
           set -euo pipefail
-          mkdir -p src/Wasabi.Android/lib/arm64-v8a src/Wasabi.Android/lib/x86_64
-          cp native/libtor-arm64-v8a/libtor.so src/Wasabi.Android/lib/arm64-v8a/libtor.so
-          cp native/libtor-x86_64/libtor.so src/Wasabi.Android/lib/x86_64/libtor.so
-          cp native/lyrebird-arm64-v8a/libLyrebird.so src/Wasabi.Android/lib/arm64-v8a/libLyrebird.so
-          cp native/lyrebird-x86_64/libLyrebird.so src/Wasabi.Android/lib/x86_64/libLyrebird.so
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            mkdir -p "src/Wasabi.Android/lib/$abi"
+            cp "native/libtor-$abi/libtor.so" "src/Wasabi.Android/lib/$abi/libtor.so"
+            cp "native/lyrebird-$abi/libLyrebird.so" "src/Wasabi.Android/lib/$abi/libLyrebird.so"
+          done
           ls -l src/Wasabi.Android/lib/*/
           file src/Wasabi.Android/lib/*/*.so
 
-      - name: Build Debug APKs
+      - name: Build the universal Debug APK
         run: |
           set -euo pipefail
-          for rid in android-arm64 android-x64; do
-            echo "::group::build $rid"
-            # EmbedAssembliesIntoApk=true disables Android fast deployment: without it the
-            # APK contains no managed assemblies (the IDE pushes them over adb), so a plain
-            # `adb install` fails with "Failed to load System.Private.CoreLib.dll".
-            dotnet build src/Wasabi.Android/Wasabi.Android.csproj \
-              -c Debug \
-              -p:RuntimeIdentifier="$rid" \
-              -p:EmbedAssembliesIntoApk=true \
-              -p:AndroidFastDeploymentType=None \
-              -p:AndroidSdkDirectory="$ANDROID_HOME" \
-              -v minimal
-            echo "::endgroup::"
-          done
+          # A single APK containing armeabi-v7a, arm64-v8a and x86_64. RuntimeIdentifiers in the
+          # csproj selects the ABIs; v0.5.0 shipped arm64 only and therefore refused to install on
+          # 32-bit phones with "app isn't compatible with your phone".
+          # EmbedAssembliesIntoApk=true disables Android fast deployment: without it the APK
+          # contains no managed assemblies (the IDE pushes them over adb), so a plain
+          # `adb install` fails with "Failed to load System.Private.CoreLib.dll".
+          dotnet build src/Wasabi.Android/Wasabi.Android.csproj \
+            -c Debug \
+            -p:EmbedAssembliesIntoApk=true \
+            -p:AndroidFastDeploymentType=None \
+            -p:AndroidSdkDirectory="$ANDROID_HOME" \
+            -v minimal
 
-      - name: Collect APKs
+      - name: Verify the APK really carries all three ABIs and the launcher icon
+        run: |
+          set -euo pipefail
+          APK=$(find src/Wasabi.Android/bin -name '*-Signed.apk' | head -1)
+          echo "apk: $APK ($(stat -c%s "$APK") bytes)"
+          python3 - "$APK" <<'EOF'
+          import sys, zipfile, collections
+          names = zipfile.ZipFile(sys.argv[1]).namelist()
+          abis = collections.Counter(n.split('/')[1] for n in names if n.startswith('lib/'))
+          for abi in ('armeabi-v7a', 'arm64-v8a', 'x86_64'):
+              assert abis.get(abi), f'MISSING ABI {abi}: the APK will not install on those devices'
+              print(f'  {abi}: {abis[abi]} native libs')
+          assert 'lib/armeabi-v7a/libtor.so' in names, 'no 32-bit tor binary'
+          assert 'lib/arm64-v8a/libtor.so' in names, 'no 64-bit tor binary'
+          icons = [n for n in names if n.startswith('res/') and 'ic_launcher' in n]
+          assert icons, 'no launcher icon resources in the APK'
+          print(f'  launcher icon resources: {len(icons)}')
+          EOF
+
+      - name: Collect the APK
         run: |
           set -euo pipefail
           mkdir -p out
-          find src -name '*.apk' -print0 | while IFS= read -r -d '' f; do
-            abi=$(basename "$(dirname "$f")")
-            cp "$f" "out/wasabi-${abi}-$(basename "$f")"
-          done
-          ls -l out
-          for f in out/*.apk; do echo "--- $f"; sha256sum "$f"; done
+          APK=$(find src/Wasabi.Android/bin -name '*-Signed.apk' | head -1)
+          cp "$APK" out/WasabiAndroid-universal.apk
+          sha256sum out/WasabiAndroid-universal.apk
+          unzip -l out/WasabiAndroid-universal.apk | awk '/lib\//{print $4}' | cut -d/ -f2 | sort -u | sed 's/^/abi: /'
 
       - uses: actions/upload-artifact@v4
         with:
@@ -216,7 +231,7 @@ jobs:
           # NOTE: this action executes each line in its own shell, so no variable may
           # cross a line boundary. Keep every command self-contained.
           script: |
-            adb install -r "$(ls apk/*x64*.apk | head -1)"
+            adb install -r "$(ls apk/*.apk | head -1)"
             adb shell pm list packages | grep io.wasabiwallet.android
             adb shell am start -n io.wasabiwallet.android/io.wasabiwallet.android.MainActivity
             for i in $(seq 1 70); do sleep 6; adb logcat -d -s "WasabiSelfTest:*" | grep -q "WASABI_POLICY" && break; done
@@ -233,7 +248,7 @@ jobs:
             grep -q "WASABI_PT OK" selftest.log
             grep -q "WASABI_POLICY OK" selftest.log
             adb shell dumpsys package io.wasabiwallet.android | grep -E "versionName|INTERNET|ACCESS_NETWORK_STATE"
-            adb shell run-as io.wasabiwallet.android ls -l lib/arm64-v8a lib/x86_64 2>/dev/null || true
+            adb shell run-as io.wasabiwallet.android ls -l lib/ 2>/dev/null || true
             adb exec-out screencap -p > device-screen.png || true
 
       - uses: actions/upload-artifact@v4
