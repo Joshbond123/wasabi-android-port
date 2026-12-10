@@ -10,26 +10,26 @@ Legend:
 
 | # | Feature | Status | Notes |
 |---|---|---|---|
-| 1 | Create new Bitcoin wallet | **PROVEN on device** (offline) | `WalletGenerator`/`KeyManager` upstream; needs `MainActivity` + storage paths + UI. |
-| 2 | Recover existing wallet | **PROVEN on device** (mnemonic round-trip) | Upstream recovery (12/24-word, extkey, descriptors) reused; needs UI + Keystore-backed passphrase. |
-| 3 | Generate addresses | **PROVEN on device** | `Wallet.KeyManager.GetNextReceiveKey`; exposed via `Bootstrap.cs` `generate-address`. |
-| 4 | Receive Bitcoin | HOST-BLOCKED | Address generation works; needs QR/receive screen (skia/QRackers → Android). |
-| 5 | Send Bitcoin | BLOCKED-ARCH | `TransactionFactory` + `build-tx` exist; broadcast needs a node/backend via Tor. |
-| 6 | Display balances | BLOCKED-ARCH | Wallet balance is computed locally, but coins come from filter sync → needs backend. |
-| 7 | Transaction history | BLOCKED-ARCH | `AllTransactionStore`/SQLite ready; populated only by sync. |
-| 8 | Synchronize transactions | BLOCKED-ARCH | Requires Bitcoin Core RPC (or a new CF backend). `SyncRequester`/`WalletFilterProcessor` reused. |
-| 9 | Estimate fees | ENGINE-READY | `FeeRateProviders` (block.xyz / mempool.space, onion where available) — routed through the fail-closed factory. |
-| 10 | Build & sign transactions | ENGINE-READY | `TransactionFactory` + NBitcoin signing, unmodified. |
-| 11 | Broadcast transactions | BLOCKED-ARCH + Tor | `TransactionBroadcaster` onion/clearnet pairs exist; needs gate-open Tor + node. |
-| 12 | Multiple wallets | HOST-BLOCKED | `WalletManager` upstream; needs UI + per-wallet Keystore wrapping. |
-| 13 | Wallet backups | NOT BUILT | Upstream has file-based backup; Android needs SAF export + `FLAG_SECURE` + no-cloud-backup rules. |
-| 14 | Coin selection / coin control | ENGINE-READY | `SmartCoinSelector`/`ChangelessTransactionCoinSelector` unmodified; needs UI. |
-| 15 | WabiSabi CoinJoin | BLOCKED-ARCH + HOST | Genuine `WabiSabi`/`CoinJoin` client kept; needs coordinator + long-lived foreground session. |
-| 16 | Automatic CoinJoin | BLOCKED-ARCH + HOST | `AutoCoinJoin` logic upstream; Android background restrictions untested. |
-| 17 | Manual CoinJoin controls | HOST-BLOCKED | Upstream `CoinJoinManager` command path exists; needs UI. |
-| 18 | CoinJoin progress monitoring | HOST-BLOCKED | Upstream `StatusContainer`/event bus exists; needs service + notification. |
-| 19 | Privacy-related settings | NOT BUILT | Upstream `PersistentConfig` exists; mobile settings screens/Tor-bridge screen not written. |
-| 20 | Confirmation monitoring | BLOCKED-ARCH | Needs sync → backend. |
+| 1 | Create new Bitcoin wallet | **PROVEN on device** + regtest | Genuine `KeyManager.CreateNew`; file encrypted at rest by `SecureStore` |
+| 2 | Recover existing wallet | **PROVEN on device** + regtest | upstream recovery; fingerprint and first address reproduce exactly |
+| 3 | Generate addresses | **PROVEN on device** + regtest | `KeyManager.GetNextReceiveKey` → P2WPKH |
+| 4 | Receive Bitcoin | **PROVEN** (regtest, node over Tor) | receive screen shows the live address; node finds the funding coin |
+| 5 | Send Bitcoin | **PROVEN** (regtest, node over Tor) | `NodeWallet.BuildPaymentAsync`: genuine `TransactionFactory` + `KeyManager.GetSecrets` signing |
+| 6 | Display balances | **PROVEN** (regtest, node over Tor) | sum of confirmed coins for our scripts; drops by amount+fee after a spend |
+| 7 | Transaction history | NOT BUILT | node-scan mode yields coin state, not a per-tx feed; `AllTransactionStore` still unpopulated |
+| 8 | Synchronize transactions | **PARTIAL — UTXO scan** | `scantxoutset` over our own scripts. **Not** BIP158 filter sync; needs a fully synced node (`txindex=1` for confirmations) |
+| 9 | Estimate fees | ENGINE-READY | `FeeRateProviders` routed through the fail-closed factory; the test uses a fixed 2 sat/vB |
+| 10 | Build & sign transactions | **PROVEN** (regtest, node over Tor) | `TransactionFactory` + NBitcoin signing; every input carries a witness |
+| 11 | Broadcast transactions | **PROVEN** (regtest, node over Tor) | `sendrawtransaction` over the guarded transport; accepted, in mempool, then confirmed |
+| 12 | Multiple wallets | HOST-BLOCKED | `WalletManager` upstream; per-wallet Keystore wrapping not written |
+| 13 | Wallet backups | NOT BUILT | needs SAF export + `FLAG_SECURE`; cloud backup already excluded (`AllowBackup=false`) |
+| 14 | Coin selection / coin control | NOT BUILT on device | `SmartCoinSelector` untouched; the money path currently spends the node's UTXO set |
+| 15 | WabiSabi CoinJoin | NOT STARTED (on purpose) | genuine `WabiSabi` 1.3.1 + `CoinJoin` retained; every CoinJoin screen says "not started" |
+| 16 | Automatic CoinJoin | NOT STARTED | same; no scheduler, no fake progress |
+| 17 | Manual CoinJoin controls | NOT STARTED | no UI, no stub handler |
+| 18 | CoinJoin progress monitoring | NOT STARTED | no status container wiring |
+| 19 | Privacy-related settings | **PARTIAL** | 17 screens exist incl. Tor status and bridges (`BridgeOptions`); anonymity-score and coinjoin settings not built |
+| 20 | Confirmation monitoring | **PROVEN** (regtest, node over Tor) | `WaitForConfirmationsAsync` via `getrawtransaction` (needs `txindex=1`) |
 
 ## Cross-cutting requirements
 
@@ -61,8 +61,8 @@ Legend:
 | Gate closed until verification completes | **DONE** | code path in `TorSupervisor.StartAsync` + policy assertions |
 | DNS resolved inside Tor (no device resolver) | **DONE** | SOCKS5 `ATYP=0x03`, asserted against a live fake proxy |
 | Zero clearnet fallback | **DONE** | no proxy object, `UseProxy=false`, `ConnectCallback` is the only egress |
-| Pluggable transports (obfs4/Snowflake/bridges) | NOT STARTED | see `docs/02` §5 |
-| Tor lifecycle bound to a foreground service | NOT STARTED | next wave |
+| Pluggable transports (obfs4/Snowflake/bridges) | **obfs4 DONE**; Snowflake/webtunnel not started | `WASABI_PT OK` |
+| Tor lifecycle bound to a foreground service | **DONE** | `TorForegroundService`, channel `wasabi.tor`, id `4711`; `WASABI_SERVICE OK` |
 | `Tor 0.4.9.18` reports Libevent 2.1.12, OpenSSL 3.0.16 | **DONE** | on-device log line |
 
 ## Node + pluggable transport (2026-12-10, release `v0.4.0-node-pt`)
@@ -78,4 +78,24 @@ Legend:
 | Bridge settings UI + private persistence | **DONE** | `BridgeOptions`, `BridgeSettingsStore` |
 | Bootstrap through a real public bridge | **NOT PROVEN** — needs user-supplied bridge lines | see `docs/06` §2 |
 | Snowflake / webtunnel | NOT STARTED | |
-| Wallet screens, sync, send/receive against the node | NOT STARTED | next |
+| Wallet file, addresses, coin scan, signing, broadcast, confirmation | **DONE** | CI job `Real Bitcoin Core node over real Tor`: **16/16**, `WASABI_WALLET OK` |
+| Tor bound to a foreground service | **DONE** | on-device `WASABI_SERVICE OK`; system posts notification `4711` |
+
+## Wallet money path (2026-12-10, release `v0.5.0-wallet`)
+
+`src/Wasabi.Port.Policy/NodeWallet.cs` — the money path, with upstream code doing the work:
+
+| Step | Real call |
+|---|---|
+| create / recover | `KeyManager.CreateNew` / `KeyManager.Recover`, file encrypted by `SecureStore` |
+| addresses | `KeyManager.GetNextReceiveKey` → NBitcoin `P2wpkhScript` |
+| coins | node `scantxoutset` over our scriptPubKeys, parsed with `Script.FromHex` |
+| sign | `KeyManager.GetSecrets(password, scripts)` → `BitcoinSecret` → `TransactionBuilder` |
+| broadcast | node `sendrawtransaction`, then mempool and block-confirmation assertions |
+
+Evidence: `tests/wallet-regtest-it` against a regtest node published as a v3 onion service —
+`=== WALLET RESULT: 16 passed, 0 failed ===`, `WASABI_WALLET OK`. No real Bitcoin involved.
+
+Limits stated rather than hidden: P2WPKH only, no per-tx history, no BIP158 filter sync, coin
+selection is the node's UTXO set rather than `SmartCoinSelector`, and the on-device self-test
+still reports `WASABI_NODE SKIP` because no node is configured on the emulator.

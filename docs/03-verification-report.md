@@ -226,3 +226,43 @@ Defects found and fixed on the way to that run:
 | `android/amd64 requires external (cgo) linking` | Go's `GOOS=android` mandates cgo; a `CGO_ENABLED=0` `GOOS=linux` static binary is the correct build for Android |
 | `WASABI_PT SKIP | no obfs4 transport packaged` while the APK listing showed `lib/x86_64/libLyrebird.so` | the path was resolved only inside `StartAsync`, but the settings screen probes first — fixed in the constructor |
 | tor refused to start on the CI runner | hidden-service directory permissions (0700) and a SocksPort collision with the runner image's own tor (9050 → 19050) |
+
+### 7.3 Wallet money path — run `48572601318` (all six jobs green)
+
+| Job | Result |
+|---|---|
+| Build libtor.so (arm64-v8a, x86_64) | ✅ |
+| Build lyrebird obfs4 (arm64-v8a, x86_64) | ✅ |
+| Build APKs | ✅ policy suite 61/61 |
+| Real Bitcoin Core node over real Tor | ✅ **16/16** — `WASABI_WALLET OK` |
+| Install + run on Android emulator | ✅ `WASABI_SELFTEST`, `WASABI_SCREENS`, `WASABI_PT`, `WASABI_TOR`, `WASABI_SERVICE`, `WASABI_POLICY` |
+
+Wallet assertions (regtest node published as an onion service; no real Bitcoin):
+
+```
+PASS  wallet file is created and encrypted at rest
+PASS  the mnemonic is returned exactly once
+PASS  receive address is a bcrt1 address
+PASS  recovery reproduces the master fingerprint
+PASS  recovery reproduces the same first receive address
+PASS  a wrong wallet password is rejected
+PASS  node discovered the funds we received
+PASS  utxo discovery reports exactly one confirmed coin
+PASS  every input carries a signature witness
+PASS  transaction is payment + change
+PASS  node accepted the transaction
+PASS  transaction is in the node's mempool
+PASS  transaction confirmed in a block
+PASS  balance dropped by the sent amount plus fee
+PASS  an unpayable amount is refused
+```
+
+Defects found on the way. Each one was diagnosed, not worked around:
+
+| Symptom | Real cause | Fix |
+|---|---|---|
+| `InvalidOperationException: None of the coins belong to this wallet's keys` | `scantxoutset` returns **hex**, and `new Script(string)` parses *assembly* text, so every coin looked foreign | `Script.FromHex(...)` |
+| `InvalidCastException: NBitcoin.Key → NBitcoin.ISecret` | in this NBitcoin, `Key` does not implement `ISecret`, so `AddKeys` rejected it | wrap in `BitcoinSecret(key, network)` |
+| mempool rejected: `mandatory-script-verify-flag-failed (Witness program hash mismatch)` (earlier run) | signing keys were hand-derived with `master.Derive(FullKeyPath)` instead of `KeyManager.GetSecrets` | use `KeyManager.GetSecrets(password, scripts)`, and refuse to sign when it returns nothing |
+| `FAIL transaction confirmed in a block` while the balance check *did* pass | `getrawtransaction` cannot see a mined tx without `txindex`; the tx really was confirmed | enable `-txindex=1` on the test node (documented as a node requirement) |
+| fee rejected: `min relay fee not met, 1 < 113` | `new FeeRate(Money)` is **sat/kB**, so `Satoshis(2)` meant 2 sat/kB | `Money.Satoshis(satPerByte * 1000)` |

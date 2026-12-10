@@ -145,4 +145,25 @@ fake feature this port refuses to build.
   binaries and, for Snowflake, WebRTC broker configuration. Not started.
 * **Moat bridge fetching.** Pulling bridges from BridgeDB inside the app (over Tor itself) needs
   the moat protocol and a captcha-solver; out of scope for now, hence manual paste.
-* **Foreground service and Tor lifecycle.** The daemon currently lives as long as the activity.
+* **Foreground service and Tor lifecycle.** Implemented in this wave (`TorForegroundService`,
+  channel `wasabi.tor`, id `4711`, verified on device as `WASABI_SERVICE OK`), but process-death
+  recovery of an in-flight CoinJoin has no code yet, because there is no CoinJoin code to recover.
+* **CoinJoin.** Not started. Nothing in the UI pretends otherwise.
+* **Snowflake / webtunnel.** obfs4 only.
+
+## 4. What your own node learns (and what it does not)
+
+Running your own node on an onion service removes the third-party backend, but it is not zero
+disclosure, and the port does not pretend it is:
+
+| Who | Learns | Does not learn |
+|---|---|---|
+| Your ISP | that this device opens a long-lived Tor connection (plain Tor); with obfs4, that it holds *some* connection to a bridge | that it is Wasabi, that it is Bitcoin, or which addresses belong to you |
+| Your node | the `scantxoutset` descriptor built from **your** scriptPubKeys, and the transactions you broadcast — you are the node's only client | nothing is sent to a third party: no bloom filters, no address queries, no third-party indexer |
+| Tor exit nodes | nothing: RPC runs **inside** the onion service, there is no exit hop for wallet traffic | — |
+| Anyone on the wire | — | your IP is not in the Bitcoin P2P or RPC traffic |
+
+The trade-off, stated plainly: a node scan over an onion service has excellent network privacy and
+a fully trusted self-hosted backend, but unlike BIP158 filter sync it reveals your address set to
+that backend. That is acceptable when the backend is yours; it would not be if the node were
+someone else's — which is why the app does not ship with one.

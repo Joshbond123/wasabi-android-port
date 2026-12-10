@@ -19,22 +19,34 @@ re-implemented, never mocked.
 | Embedded Tor (`libtor.so`) | ✅ **built from torproject.org sources in CI, bootstraps on device, exit verified as Tor** |
 | Bitcoin node | ✅ **BYO Bitcoin Core over Tor** — proven against a real regtest node published as an onion service |
 | obfs4 pluggable transport | ✅ **built from source, executes on device** (`WASABI_PT OK`); needs your bridge lines to stop looking like Tor |
-| Wallet UI (17 screens), sync, send/receive, CoinJoin | ❌ not built yet |
+| Wallet money path (create/recover, addresses, coins, sign, broadcast, confirm) | ✅ **16/16 assertions** against a real regtest node over Tor — `WASABI_WALLET OK` |
+| 17 screens | ✅ **built and rendered on device** — `WASABI_SCREENS OK / all 17 screens rendered from live state` |
+| Tor foreground service + notification | ✅ on-device `WASABI_SERVICE OK`, notification id `4711` |
+| CoinJoin | ❌ not started — and every CoinJoin screen says exactly that |
 
 
 On-device evidence from the emulator run (Android 12, x86_64), captured by CI:
 
 ```
-WASABI_SELFTEST OK | wallet create+recover OK (tb1q38du2fgqna8hx6jt682xw7t5chw7smsw0qpzap)
-WASABI_PT OK      | obfs4 transport executed from nativeLibraryDir (pid 2146)
-WASABI_TOR OK     | SOCKS5 up and exit verified as Tor (185.220.101.13)
-WASABI_POLICY OK  | gate state and transport creation agree
+WASABI_SELFTEST OK | wallet create+recover OK (tb1qesrsec75ku4gvwj2l0kx3yc6n8xwsawv0tr9va)
+WASABI_SCREENS OK | all 17 screens rendered from live state
+WASABI_PT OK      | obfs4 transport executed from nativeLibraryDir (pid 2177)
+WASABI_TOR OK     | SOCKS5 up and exit verified as Tor (104.244.73.193)
+WASABI_SERVICE OK | tor running, exit verified as Tor (104.244.73.193)
+WASABI_POLICY OK  | gate open and transport created
 ```
 
-Get the APK: [v0.4.0-node-pt](https://github.com/Joshbond123/wasabi-android-port/releases/tag/v0.4.0-node-pt)
+Get the APK: [v0.5.0-wallet](https://github.com/Joshbond123/wasabi-android-port/releases/tag/v0.5.0-wallet)
 (`arm64` for phones, `x86_64` for emulators, debug key — never use with real funds).
 
-**Tor is real and is the only way out.** The app compiles Tor 0.4.8.25 from official
+**Money actually moves, through genuine upstream code.** Against a regtest node published as a
+v3 onion service: wallet created and encrypted at rest, mnemonic shown once, recovered to the
+same fingerprint and address, funds discovered by a coin scan, payment + change signed with
+`KeyManager.GetSecrets`, broadcast, seen in the mempool, confirmed in a block, balance dropping by
+exactly amount + fee, and an unpayable amount refused. Zero real Bitcoin. Details:
+[`docs/04-feature-status.md`](docs/04-feature-status.md).
+
+**Tor is real and is the only way out.** The app compiles Tor 0.4.9.18 from official
 torproject.org tarballs (static OpenSSL 3.0.16 + libevent 2.1.12, NDK r30, API 26) for both
 ABIs in CI, ships it as `lib/<abi>/libtor.so`, spawns it with `posix_spawn`, and keeps the
 network gate **closed** until `check.torproject.org` confirms the exit really is a Tor exit.
@@ -94,13 +106,25 @@ dotnet build src/Wasabi.Android/Wasabi.Android.csproj -c Debug -p:RuntimeIdentif
 
 ## Honest limitations
 
-- No `libtor.so`: a statically linked `tor` for `aarch64-linux-android` (plus `libobfs4proxy.so`
-  / snowflake for bridges) still has to be cross-compiled. Until then, zero network capability is
-  the correct and intended behaviour.
-- No UI beyond the diagnostics screen; no sync, no CoinJoin, no coordinator.
-- Wasabi's engine requires a trusted Bitcoin Core node over RPC. Until that product decision is
-  taken (`docs/02` §7), a mobile build cannot show a balance regardless of UI quality.
-- Bridges make Tor harder to classify; they never make Tor usage undetectable.
+Reality as of `v0.5.0-wallet`, so nobody has to guess:
+
+- **Sending needs a node.** The wallet talks to *your* Bitcoin Core node over Tor. The emulator
+  self-test prints `WASABI_NODE SKIP | no Bitcoin node configured on this device` for exactly
+  that reason. Send/receive is proven in CI against a real regtest node, not on a phone with no
+  backend configured.
+- **Sync is a coin scan, not BIP158 filter sync.** `scantxoutset` finds the coins belonging to
+  your keys; there is no per-transaction history screen yet, and confirmation lookups need
+  `txindex=1` on the node.
+- **P2WPKH only** in the money path so far. Taproot/segwit-v1 address scanning is not wired.
+- **CoinJoin is not started.** No coordinator, no scheduler, no progress UI. The screens say so
+  instead of showing a spinner that never finishes.
+- **Multiple wallets, backups, coin control UI**: not built.
+- **Debug-key signed.** The release-signed APK is outstanding; treat every build here as
+  testnet/signet-only. Never put real funds on it.
+- **Bridges make Tor harder to classify; they never make Tor usage undetectable**, and a public
+  bridge list you obtained over clearnet is a burned list.
+- **No physical-device run yet.** Everything was verified on an API 31 emulator plus Linux CI.
+  The arm64 APK installs but has not been exercised on real phone hardware.
 
 ## License
 
