@@ -37,6 +37,10 @@ export STRIP="$TOOLCHAIN/bin/llvm-strip"
 export CFLAGS="-O2 -fPIC -D__ANDROID_API__=$API"
 export CXXFLAGS="$CFLAGS"
 
+# Resolve OUT before any cd: the build chdir()s into temp directories.
+mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)"
+
 WORK="$(mktemp -d)"
 PREFIX="$WORK/prefix"
 mkdir -p "$PREFIX" "$OUT"
