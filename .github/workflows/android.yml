@@ -69,9 +69,14 @@ jobs:
           set -euo pipefail
           for rid in android-arm64 android-x64; do
             echo "::group::build $rid"
+            # EmbedAssembliesIntoApk=true disables Android fast deployment: without it the
+            # APK contains no managed assemblies (the IDE pushes them over adb), so a plain
+            # `adb install` fails with "Failed to load System.Private.CoreLib.dll".
             dotnet build src/Wasabi.Android/Wasabi.Android.csproj \
               -c Debug \
               -p:RuntimeIdentifier="$rid" \
+              -p:EmbedAssembliesIntoApk=true \
+              -p:AndroidFastDeploymentType=None \
               -p:AndroidSdkDirectory="$ANDROID_HOME" \
               -v minimal
             echo "::endgroup::"
