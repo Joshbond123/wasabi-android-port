@@ -93,7 +93,7 @@ public sealed class MainActivity : Activity
 				using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
 				state = await _tor.TryStartAsync(cts.Token).ConfigureAwait(false);
 			}
-			catch (OperationCanceledException)
+			catch (System.OperationCanceledException)
 			{
 				state = _tor.Gate.State;
 			}
