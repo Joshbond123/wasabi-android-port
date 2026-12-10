@@ -266,3 +266,36 @@ Defects found on the way. Each one was diagnosed, not worked around:
 | mempool rejected: `mandatory-script-verify-flag-failed (Witness program hash mismatch)` (earlier run) | signing keys were hand-derived with `master.Derive(FullKeyPath)` instead of `KeyManager.GetSecrets` | use `KeyManager.GetSecrets(password, scripts)`, and refuse to sign when it returns nothing |
 | `FAIL transaction confirmed in a block` while the balance check *did* pass | `getrawtransaction` cannot see a mined tx without `txindex`; the tx really was confirmed | enable `-txindex=1` on the test node (documented as a node requirement) |
 | fee rejected: `min relay fee not met, 1 < 113` | `new FeeRate(Money)` is **sat/kB**, so `Satoshis(2)` meant 2 sat/kB | `Money.Satoshis(satPerByte * 1000)` |
+
+### 7.4 Packaging: why a real phone refused the APK — run `48581561779` (all nine jobs green)
+
+Reported from a physical device: *"App not installed as app isn't compatible with your phone."*
+The installer message covers ABI mismatch, minSdk and missing features, so it was diagnosed
+rather than guessed at, by parsing the published APK:
+
+```
+lib/            only lib/arm64-v8a   <- the defect
+minSdk          26
+icon attribute  (absent)             <- second defect: Android drew its placeholder
+```
+
+The cause is a .NET default: since .NET 9 the Android SDK sets `RuntimeIdentifiers` to
+`android-arm64;android-x64`, and this project never overrode it. A device with a 32-bit ARM
+userland — most Android Go phones and many entry-level Tecno/Infinix/itel models — has no
+matching native code, so installation is refused before any code runs.
+
+| Change | Why |
+|---|---|
+| `RuntimeIdentifiers=android-arm;android-arm64;android-x64`, one universal APK | installs on every phone, tablet and emulator |
+| tor / OpenSSL / libevent built for `armeabi-v7a` (`armv7a-linux-androideabi24-clang`, openssl `android-arm`) | the 32-bit device needs its own Tor binary, not a copy |
+| `SupportedOSPlatformVersion` 26 → 24 | .NET 11 Android's floor; covers Android 7.0+ |
+| CI gate: fail if `armeabi-v7a`, `arm64-v8a`, `x86_64` or the launcher icon is missing | the class of bug cannot ship silently again |
+| icon from upstream `WasabiLogo256.png` via `scripts/make-launcher-icon.py` | legacy + adaptive (API 26+) + monochrome (API 33+); 218 KB of generated PNGs, no hand-drawn art |
+
+Verified from the published bytes: three ABIs with 14 native libs each (including `libtor.so`),
+`minSdk 24`, `icon @mipmap/ic_launcher`, `roundIcon @mipmap/ic_launcher_round`, v1 + v2
+signatures, 176,772,667 B, sha256 `c2b0272…50fad2`.
+
+Not yet proven: that the app *runs* on a 32-bit ARM device. It installs and the code path is
+identical, but until a 32-bit phone is tested, "installs on 32-bit" is the claim, not "works on
+32-bit".

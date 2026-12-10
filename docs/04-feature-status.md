@@ -99,3 +99,13 @@ Evidence: `tests/wallet-regtest-it` against a regtest node published as a v3 oni
 Limits stated rather than hidden: P2WPKH only, no per-tx history, no BIP158 filter sync, coin
 selection is the node's UTXO set rather than `SmartCoinSelector`, and the on-device self-test
 still reports `WASABI_NODE SKIP` because no node is configured on the emulator.
+
+## Packaging (2026-12-10, release `v0.5.1-installable`)
+
+| Item | State |
+|---|---|
+| ABIs shipped in one APK | `armeabi-v7a`, `arm64-v8a`, `x86_64` — asserted by a CI gate, not by hope |
+| minSdk | 24 (was 26); tor/OpenSSL/libevent cross-compiled for the same level |
+| Launcher icon | generated from upstream `WasabiLogo256.png`: legacy + adaptive + monochrome |
+| Signature | debug key (v1 + v2), no private key in the repo |
+| What broke in v0.5.0 | arm64-only APK: .NET 9+ defaults `RuntimeIdentifiers` to `android-arm64;android-x64`, so 32-bit phones rejected the install |

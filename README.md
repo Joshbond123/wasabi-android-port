@@ -14,7 +14,7 @@ re-implemented, never mocked.
 | Genuine engine builds from source | ✅ verified, 0 warnings |
 | Genuine engine **runs on Android** (wallet create + recover, offline) | ✅ **asserted on an emulator in CI** — `WASABI_SELFTEST OK` |
 | Fail-closed Tor-only policy layer | ✅ **51/51** assertions in CI **+ on-device** `WASABI_POLICY OK` |
-| Installable APK | ✅ **built and installed on device** — arm64 + x86_64, debug-signed |
+| Installable APK | ✅ **one universal APK** — `armeabi-v7a` + `arm64-v8a` + `x86_64`, debug-signed, launcher icon included |
 | Permission surface | ✅ on device: `INTERNET`, `ACCESS_NETWORK_STATE` only |
 | Embedded Tor (`libtor.so`) | ✅ **built from torproject.org sources in CI, bootstraps on device, exit verified as Tor** |
 | Bitcoin node | ✅ **BYO Bitcoin Core over Tor** — proven against a real regtest node published as an onion service |
@@ -36,10 +36,12 @@ WASABI_SERVICE OK | tor running, exit verified as Tor (104.244.73.193)
 WASABI_POLICY OK  | gate open and transport created
 ```
 
-Get the APK: [v0.5.0-wallet](https://github.com/Joshbond123/wasabi-android-port/releases/tag/v0.5.0-wallet)
+Get the APK: [v0.5.1-installable](https://github.com/Joshbond123/wasabi-android-port/releases/tag/v0.5.1-installable)
 
-- **`WasabiAndroid-0.5.0-arm64.apk`** — any real phone.
-- `WasabiAndroid-0.5.0-x86_64-emulator.apk` — x86_64 emulators only.
+- **`WasabiAndroid-0.5.1-universal.apk`** — the only file; one APK with `armeabi-v7a`,
+  `arm64-v8a` and `x86_64`, minSdk 24, with the Wasabi launcher icon.
+- v0.5.0 was arm64-only and a 32-bit phone rejects it; that release is kept for the record and
+  marked superseded.
 
 Both are debug-signed (v1 + v2 verified on the published bytes); never use them with real funds.
 The unsigned intermediates the build also emits were deleted from the release — Android rejects
