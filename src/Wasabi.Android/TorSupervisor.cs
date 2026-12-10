@@ -88,48 +88,58 @@ public sealed class TorSupervisor
 			return new TorStartResult(false, Gate.State, null, spawnDetail, TorBinaryPath);
 		}
 
-		// 3. Wait for the SOCKS5 listener and open the gate on a real handshake.
-		TorGateState state = await WaitForSocksAsync(cancellationToken).ConfigureAwait(false);
-		if (state != TorGateState.Connected)
+		// 3. Wait until tor is listening on the SOCKS5 port. Note: tor binds the port early,
+		//    before it has a circuit, so a successful handshake is necessary but NOT sufficient.
+		bool socksUp = await WaitForSocksAsync(cancellationToken).ConfigureAwait(false);
+		if (!socksUp)
 		{
-			return new TorStartResult(false, state, null, Gate.LastError ?? "Tor did not become ready.", TorBinaryPath);
+			Gate.MarkUnavailable(Gate.LastError ?? "Tor SOCKS port did not become available in time.");
+			return new TorStartResult(false, Gate.State, null, Gate.LastError ?? "SOCKS5 listener never appeared.", TorBinaryPath);
 		}
 
-		// 4. Prove the exit is really Tor. Traffic is only allowed after this succeeds.
-		(bool isTor, string exitIp, string detail) = await VerifyExitIsTorAsync(cancellationToken).ConfigureAwait(false);
+		// 4. Bootstrap + exit verification. The application gate stays CLOSED during this, so no
+		//    wallet traffic can occur before Tor is proven to work end to end. The verification
+		//    client uses its own already-open gate purely to reach the Tor Project.
+		(bool isTor, string exitIp, string detail) = await WaitForVerifiedExitAsync(cancellationToken).ConfigureAwait(false);
 		if (!isTor)
 		{
 			Gate.MarkUnavailable($"Tor exit verification failed: {detail}");
 			return new TorStartResult(false, Gate.State, exitIp, detail, TorBinaryPath);
 		}
 
-		return new TorStartResult(true, Gate.State, exitIp, $"exit verified as Tor ({exitIp})", TorBinaryPath);
+		// 5. Only now open the real gate.
+		TorGateState opened = await Gate.TryOpenAsync(cancellationToken).ConfigureAwait(false);
+		if (opened != TorGateState.Connected)
+		{
+			return new TorStartResult(false, opened, exitIp, "verified circuit but the SOCKS5 gate did not open", TorBinaryPath);
+		}
+
+		return new TorStartResult(true, opened, exitIp, $"exit verified as Tor ({exitIp})", TorBinaryPath);
 	}
 
-	private async Task<TorGateState> WaitForSocksAsync(CancellationToken cancellationToken)
+	/// <summary>
+	/// Retries the Tor Project check until a circuit exists. Bootstrap takes 5-60 s on mobile.
+	/// </summary>
+	private async Task<(bool IsTor, string ExitIp, string Detail)> WaitForVerifiedExitAsync(CancellationToken cancellationToken)
 	{
-		// Bootstrap typically takes 5-40 s on mobile networks; allow plenty of headroom.
 		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-		timeout.CancelAfter(TimeSpan.FromSeconds(150));
+		timeout.CancelAfter(TimeSpan.FromSeconds(210));
+
+		string lastDetail = "no attempt made";
 
 		while (!timeout.IsCancellationRequested)
 		{
-			try
+			(bool isTor, string exitIp, string detail) = await VerifyExitIsTorAsync(timeout.Token).ConfigureAwait(false);
+			if (isTor)
 			{
-				TorGateState state = await Gate.TryOpenAsync(timeout.Token).ConfigureAwait(false);
-				if (state == TorGateState.Connected)
-				{
-					return state;
-				}
+				return (true, exitIp, detail);
 			}
-			catch (System.OperationCanceledException)
-			{
-				break;
-			}
+
+			lastDetail = detail;
 
 			try
 			{
-				await Task.Delay(TimeSpan.FromSeconds(2), timeout.Token).ConfigureAwait(false);
+				await Task.Delay(TimeSpan.FromSeconds(5), timeout.Token).ConfigureAwait(false);
 			}
 			catch (System.OperationCanceledException)
 			{
@@ -137,8 +147,39 @@ public sealed class TorSupervisor
 			}
 		}
 
-		Gate.MarkUnavailable("Tor SOCKS port did not become available in time.");
-		return Gate.State;
+		return (false, "", lastDetail);
+	}
+
+	private async Task<bool> WaitForSocksAsync(CancellationToken cancellationToken)
+	{
+		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+		timeout.CancelAfter(TimeSpan.FromSeconds(120));
+
+		while (!timeout.IsCancellationRequested)
+		{
+			try
+			{
+				if (await ProbeSocksAsync(timeout.Token).ConfigureAwait(false))
+				{
+					return true;
+				}
+			}
+			catch (Exception)
+			{
+				// Not listening yet.
+			}
+
+			try
+			{
+				await Task.Delay(TimeSpan.FromSeconds(1), timeout.Token).ConfigureAwait(false);
+			}
+			catch (System.OperationCanceledException)
+			{
+				break;
+			}
+		}
+
+		return false;
 	}
 
 	/// <summary>
@@ -149,8 +190,13 @@ public sealed class TorSupervisor
 	{
 		try
 		{
+			// Dedicated gate for the verification request only; the application gate stays closed
+			// until Tor is proven, so no wallet traffic can leak during bootstrap.
+			var verificationGate = new TorGate(_ => Task.FromResult(true));
+			_ = await verificationGate.TryOpenAsync(cancellationToken).ConfigureAwait(false);
+
 			using HttpClient client = FailClosedHttpClientFactory
-				.Create(WalletWasabi.Models.TorMode.Enabled, SocksProxyUri, Gate)
+				.Create(WalletWasabi.Models.TorMode.Enabled, SocksProxyUri, verificationGate)
 				.CreateClient("tor-exit-check");
 
 			client.Timeout = TimeSpan.FromSeconds(60);
@@ -206,6 +252,7 @@ public sealed class TorSupervisor
 			"--AvoidDiskWrites", "0",
 			"--SafeLogging", "1",
 			"--Log", "notice stdout",
+			"--Log", $"notice file {System.IO.Path.Combine(DataDirectory, "tor.log")}",
 		];
 
 		// 1st attempt: posix_spawn (no shell involved).

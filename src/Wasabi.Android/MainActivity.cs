@@ -90,7 +90,7 @@ public sealed class MainActivity : Activity
 			TorStartResult tor;
 			try
 			{
-				using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+				using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(6));
 				tor = await _tor.StartAsync(cts.Token).ConfigureAwait(false);
 			}
 			catch (System.OperationCanceledException)

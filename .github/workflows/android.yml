@@ -181,11 +181,14 @@ jobs:
             adb install -r "$(ls apk/*x64*.apk | head -1)"
             adb shell pm list packages | grep io.wasabiwallet.android
             adb shell am start -n io.wasabiwallet.android/io.wasabiwallet.android.MainActivity
-            for i in $(seq 1 45); do sleep 6; adb logcat -d -s "WasabiSelfTest:*" | grep -q "WASABI_POLICY" && break; done
+            for i in $(seq 1 70); do sleep 6; adb logcat -d -s "WasabiSelfTest:*" | grep -q "WASABI_POLICY" && break; done
             adb logcat -d -s "WasabiSelfTest:*" > selftest.log || true
             adb logcat -d > full-logcat.txt || true
+            adb shell run-as io.wasabiwallet.android cat files/tordata2/tor.log > tor.log 2>/dev/null || true
             echo "----- on-device self-test output -----"
             cat selftest.log
+            echo "---------- tor 0.4.8 own log ----------"
+            tail -40 tor.log || true
             echo "-------------------------------------"
             grep -q "WASABI_SELFTEST OK" selftest.log
             grep -q "WASABI_TOR OK" selftest.log
@@ -201,5 +204,6 @@ jobs:
           path: |
             selftest.log
             full-logcat.txt
+            tor.log
             device-screen.png
           if-no-files-found: warn
