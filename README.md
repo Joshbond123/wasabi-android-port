@@ -28,7 +28,7 @@ WASABI_TOR OK | SOCKS5 up and exit verified as Tor (204.8.96.167)
 WASABI_POLICY OK | gate state and transport creation agree
 ```
 
-Get the APK: [v0.2.0-tor](https://github.com/Joshbond123/wasabi-android-port/releases/tag/v0.2.0-tor)
+Get the APK: [v0.3.0-tor-0.4.9](https://github.com/Joshbond123/wasabi-android-port/releases/tag/v0.3.0-tor-0.4.9)
 (`arm64` for phones, `x86_64` for emulators, debug key — never use with real funds).
 
 **Tor is real and is the only way out.** The app compiles Tor 0.4.8.25 from official
