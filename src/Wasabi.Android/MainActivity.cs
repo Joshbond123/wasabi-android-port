@@ -117,7 +117,7 @@ public sealed class MainActivity : Activity
 
 			try
 			{
-				using HttpClient client = FailClosedHttpClientFactory
+				using HttpClient client = Socks5HttpClientFactory
 					.Create(TorMode.Enabled, _tor.SocksProxyUri, _tor.Gate)
 					.CreateClient("policy-probe");
 

@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using WalletWasabi.Models;
@@ -134,6 +136,87 @@ public static class Program
 		{
 			try { Directory.Delete(tmp, recursive: true); } catch { /* best effort */ }
 		}
+
+		Section("J. SOCKS5 transport — explicit handshake, remote DNS, no direct path");
+		byte[] request = Socks5Transport.BuildConnectRequest("check.torproject.org", 443, out bool ipLiteral);
+		Check("hostname is sent as ATYP=0x03 (proxy resolves, no device DNS)", request[3] == 0x03 && !ipLiteral);
+		Check("hostname length byte is correct", request[4] == "check.torproject.org".Length);
+		Check("hostname bytes match", Encoding.ASCII.GetString(request, 5, request[4]) == "check.torproject.org");
+		Check("port is big-endian 443", request[^2] == 0x01 && request[^1] == 0xBB);
+		byte[] ipRequest = Socks5Transport.BuildConnectRequest("203.0.113.9", 8332, out bool ipLiteral2);
+		Check("IP literal uses ATYP=0x01", ipRequest[3] == 0x01 && ipLiteral2);
+
+		// Live handshake against a fake SOCKS5 server: proves the wire format and the reply handling.
+		var listener = new TcpListener(IPAddress.Loopback, 0);
+		listener.Start();
+		int proxyPort = ((IPEndPoint)listener.LocalEndpoint).Port;
+		Task<(byte[] Greeting, byte[] Request)> serverTask = Task.Run(async () =>
+		{
+			using TcpClient accepted = await listener.AcceptTcpClientAsync();
+			NetworkStream stream = accepted.GetStream();
+			byte[] greeting = new byte[3];
+			await stream.ReadExactlyAsync(greeting);
+			await stream.WriteAsync(new byte[] { 0x05, 0x00 });
+			byte[] head = new byte[4];
+			await stream.ReadExactlyAsync(head);
+			int length = head[3] switch { 0x01 => 4, 0x04 => 16, _ => 0 };
+			byte[] extra = Array.Empty<byte>();
+			if (head[3] == 0x03)
+			{
+				byte[] lengthByte = new byte[1];
+				await stream.ReadExactlyAsync(lengthByte);
+				length = lengthByte[0];
+				extra = lengthByte;
+			}
+			byte[] rest = new byte[length + 2];
+			await stream.ReadExactlyAsync(rest);
+			await stream.WriteAsync(new byte[] { 0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0 });
+			return (greeting, [.. head, .. extra, .. rest]);
+		});
+
+		var proxyUri = new Uri($"socks5://127.0.0.1:{proxyPort}");
+		using (Socket tunnel = await Socks5Transport.ConnectAsync(proxyUri, "example.com", 80, CancellationToken.None))
+		{
+			Check("tunnel established through the fake SOCKS5 proxy", tunnel.Connected);
+		}
+		(byte[] seenGreeting, byte[] seenRequest) = await serverTask;
+		Check("client offered exactly 05 01 00", seenGreeting.SequenceEqual(new byte[] { 0x05, 0x01, 0x00 }));
+		Check("CONNECT carried the hostname (remote DNS)", seenRequest[3] == 0x03 && Encoding.ASCII.GetString(seenRequest, 5, seenRequest[4]) == "example.com");
+		listener.Stop();
+
+		// Rejected CONNECT must throw, never fall back.
+		var rejectListener = new TcpListener(IPAddress.Loopback, 0);
+		rejectListener.Start();
+		int rejectPort = ((IPEndPoint)rejectListener.LocalEndpoint).Port;
+		_ = Task.Run(async () =>
+		{
+			using TcpClient accepted = await rejectListener.AcceptTcpClientAsync();
+			NetworkStream stream = accepted.GetStream();
+			byte[] greeting = new byte[3];
+			await stream.ReadExactlyAsync(greeting);
+			await stream.WriteAsync(new byte[] { 0x05, 0x00 });
+			byte[] buffer = new byte[64];
+			await stream.ReadAsync(buffer);
+			await stream.WriteAsync(new byte[] { 0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0 });
+		});
+		bool rejectedThrew = false;
+		try
+		{
+			using Socket _ = await Socks5Transport.ConnectAsync(new Uri($"socks5://127.0.0.1:{rejectPort}"), "blocked.example", 443, CancellationToken.None);
+		}
+		catch (IOException)
+		{
+			rejectedThrew = true;
+		}
+		Check("rejected CONNECT throws instead of falling back", rejectedThrew);
+		rejectListener.Stop();
+
+		Check("SOCKS5 factory rejects TorMode.Disabled",
+			Throws<ClearnetBlockedException>(() => Socks5HttpClientFactory.Create(TorMode.Disabled, Socks(), goodGate)));
+		Check("SOCKS5 factory refuses to build a client while the gate is closed",
+			Throws<ClearnetBlockedException>(() => new Socks5HttpClientFactory(closedGate, Socks()).CreateClient("x")));
+		Check("SOCKS5 factory builds a client when Tor is connected",
+			!Throws<ClearnetBlockedException>(() => Socks5HttpClientFactory.Create(TorMode.Enabled, Socks(), goodGate).CreateClient("x")));
 
 		Console.WriteLine();
 		Console.WriteLine($"=== RESULT: {_passed} passed, {_failed} failed ===");

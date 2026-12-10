@@ -195,7 +195,7 @@ public sealed class TorSupervisor
 			var verificationGate = new TorGate(_ => Task.FromResult(true));
 			_ = await verificationGate.TryOpenAsync(cancellationToken).ConfigureAwait(false);
 
-			using HttpClient client = FailClosedHttpClientFactory
+			using HttpClient client = Socks5HttpClientFactory
 				.Create(WalletWasabi.Models.TorMode.Enabled, SocksProxyUri, verificationGate)
 				.CreateClient("tor-exit-check");
 

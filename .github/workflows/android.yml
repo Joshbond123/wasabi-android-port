@@ -80,6 +80,9 @@ jobs:
       - name: Fetch genuine upstream Wasabi (pinned commit)
         run: bash ./scripts/fetch-upstream.sh
 
+      - name: Run fail-closed policy test suite
+        run: dotnet run --project tests/policy-harness -c Release
+
       - name: Cache NuGet
         uses: actions/cache@v4
         with:
