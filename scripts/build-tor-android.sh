@@ -88,7 +88,8 @@ cd "tor-${TOR_VERSION}"
   --disable-system-torrc \
   --disable-zstd --disable-lzma --disable-seccomp \
   --disable-module-dirauth \
-  --disable-unittests
+  --disable-unittests \
+  --disable-tool-name-check
 make -j"$(nproc)"
 
 BIN="src/app/tor"
