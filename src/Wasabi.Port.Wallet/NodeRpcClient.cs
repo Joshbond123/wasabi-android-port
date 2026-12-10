@@ -100,15 +100,10 @@ public sealed class NodeRpcClient : IDisposable
 	{
 		try
 		{
-			await CallAsync(
-				"createwallet",
-				new JObject
-				{
-					["wallet_name"] = walletName,
-					["disable_private_keys"] = true,
-					["blank"] = true,
-					["descriptors"] = true,
-				}).ConfigureAwait(false);
+			// Positional arguments: createwallet <name> <disable_private_keys> <blank> <passphrase>
+			// <avoid_reuse> <descriptors>. Named-parameter objects are not accepted here (Core
+			// treats a single object parameter as wallet_name and rejects the call).
+			await CallAsync("createwallet", walletName, true, true, "", false, true).ConfigureAwait(false);
 		}
 		catch (RPCException ex) when (ex.Message.Contains("already exists", StringComparison.OrdinalIgnoreCase))
 		{

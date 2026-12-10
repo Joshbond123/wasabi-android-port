@@ -805,8 +805,8 @@ public sealed class MainActivity : Activity
 		string commit = typeof(MainActivity).Assembly.GetName().Version?.ToString() ?? "?";
 		layout.AddView(Text(
 			this,
-			$"Engine      : {typeof(WalletWasabi.Wallets.KeyManager).Assembly.GetName().Name} " +
-			$"v{typeof(WalletWasabi.Wallets.KeyManager).Assembly.GetName().Version}\n" +
+			$"Engine      : {typeof(WalletWasabi.Blockchain.Keys.KeyManager).Assembly.GetName().Name} " +
+			$"v{typeof(WalletWasabi.Blockchain.Keys.KeyManager).Assembly.GetName().Version}\n" +
 			$"App version : {commit}\n" +
 			$"Tor         : embedded, built from torproject.org sources in CI\n" +
 			$"obfs4       : lyrebird, built from source\n" +

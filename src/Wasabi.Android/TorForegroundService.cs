@@ -156,7 +156,7 @@ public sealed class TorForegroundService : Service
 		return builder
 			.SetContentTitle("Wasabi Wallet — Tor")
 			.SetContentText(text)
-			.SetSmallIcon(Android.Resource.Drawable.StatNotifySync)
+			.SetSmallIcon(global::Android.Resource.Drawable.StatNotifySync)
 			.SetOngoing(true)
 			.SetCategory(Notification.CategoryService)
 			.Build();
