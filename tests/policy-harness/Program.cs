@@ -233,24 +233,50 @@ public static class Program
 		Check("non-http RPC scheme is rejected", BitcoinRpcTransportPolicy.Decide(new Uri("tcp://node.example:8332/"), out _) == RpcTransportDecision.Rejected);
 		Check("upstream-style direct clearnet detection is correct", BitcoinRpcTransportPolicy.IsDirectClearnetUnderUpstreamLogic(new Uri("http://node.example:8332/")));
 
-		// End to end: a fake bitcoind behind a fake SOCKS5 proxy, using the REAL NBitcoin RPCClient
-		// through the REAL guarded transport. Proves auth headers, JSON-RPC framing, remote DNS.
+		// End to end: a fake bitcoind behind a fake SOCKS5 proxy, using the REAL NBitcoin
+		// RPCClient through the REAL guarded transport. Proves auth headers, JSON-RPC framing and
+		// remote DNS. A bare TcpListener serves the node: HttpListener matches on the Host header
+		// and would reject a request addressed to "node.invalid".
 		const string expectedHash = "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206";
-		var httpListener = new HttpListener();
+
 		int httpPort = FreeTcpPort();
-		httpListener.Prefixes.Add($"http://127.0.0.1:{httpPort}/");
-		httpListener.Start();
+		var nodeListener = new TcpListener(IPAddress.Loopback, httpPort);
+		nodeListener.Start();
 		var seenAuth = new ConcurrentQueue<string>();
-		Task httpTask = Task.Run(async () =>
+		Task nodeTask = Task.Run(async () =>
 		{
-			HttpListenerContext context = await httpListener.GetContextAsync();
-			seenAuth.Enqueue(context.Request.Headers["Authorization"] ?? "(none)");
-			byte[] body = Encoding.UTF8.GetBytes(
-				"{\"result\":\"" + expectedHash + "\",\"error\":null,\"id\":1}");
-			context.Response.ContentType = "application/json";
-			context.Response.ContentLength64 = body.Length;
-			await context.Response.OutputStream.WriteAsync(body);
-			context.Response.Close();
+			using TcpClient nodeClient = await nodeListener.AcceptTcpClientAsync();
+			NetworkStream stream = nodeClient.GetStream();
+
+			var head = new List<byte>();
+			byte[] one = new byte[1];
+			while (head.Count < 8192 && await stream.ReadAsync(one) == 1)
+			{
+				head.Add(one[0]);
+				int n = head.Count;
+				if (n >= 4 && head[n - 1] == (byte)'\n' && head[n - 2] == (byte)'\r' &&
+					head[n - 3] == (byte)'\n' && head[n - 4] == (byte)'\r')
+				{
+					break;
+				}
+			}
+
+			string text = Encoding.ASCII.GetString(head.ToArray());
+			foreach (string line in text.Split("\r\n"))
+			{
+				if (line.StartsWith("Authorization:", StringComparison.OrdinalIgnoreCase))
+				{
+					seenAuth.Enqueue(line["Authorization:".Length..].Trim());
+				}
+			}
+
+			byte[] payload = Encoding.UTF8.GetBytes("{\"result\":\"" + expectedHash + "\",\"error\":null,\"id\":1}");
+			string responseHead =
+				"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " +
+				payload.Length + "\r\nConnection: close\r\n\r\n";
+			await stream.WriteAsync(Encoding.ASCII.GetBytes(responseHead));
+			await stream.WriteAsync(payload);
+			await stream.FlushAsync();
 		});
 
 		int socksPort = FreeTcpPort();
@@ -264,11 +290,11 @@ public static class Program
 			byte[] greeting = new byte[3];
 			await fromApp.ReadExactlyAsync(greeting);
 			await fromApp.WriteAsync(new byte[] { 0x05, 0x00 });
-			byte[] head = new byte[4];
-			await fromApp.ReadExactlyAsync(head);
-			int length = head[3] switch { 0x01 => 4, 0x04 => 16, _ => 0 };
+			byte[] connHead = new byte[4];
+			await fromApp.ReadExactlyAsync(connHead);
+			int length = connHead[3] switch { 0x01 => 4, 0x04 => 16, _ => 0 };
 			string requestedHost = "";
-			if (head[3] == 0x03)
+			if (connHead[3] == 0x03)
 			{
 				byte[] lengthByte = new byte[1];
 				await fromApp.ReadExactlyAsync(lengthByte);
@@ -291,9 +317,7 @@ public static class Program
 			using var toNode = new TcpClient();
 			await toNode.ConnectAsync(IPAddress.Loopback, httpPort);
 			NetworkStream nodeStream = toNode.GetStream();
-			Task up = fromApp.CopyToAsync(nodeStream);
-			await nodeStream.CopyToAsync(fromApp);
-			try { await up; } catch (Exception) { }
+			await fromApp.CopyToAsync(nodeStream);
 		});
 
 		var rpcGate = new TorGate(_ => Task.FromResult(true));
@@ -305,16 +329,20 @@ public static class Program
 		string rpcHash = "";
 		try
 		{
-			NBitcoin.uint256 hash = await rpcClient.GetBestBlockHashAsync();
-			rpcHash = hash.ToString();
-			rpcWorked = true;
+			Task<NBitcoin.uint256> call = rpcClient.GetBestBlockHashAsync();
+			Task finished = await Task.WhenAny(call, Task.Delay(TimeSpan.FromSeconds(30)));
+			if (finished == call && !call.IsFaulted)
+			{
+				rpcHash = call.Result.ToString();
+				rpcWorked = true;
+			}
 		}
 		catch (Exception ex)
 		{
 			Console.WriteLine($"       rpc error: {ex.GetType().Name}: {ex.Message}");
 		}
 
-		await httpTask;
+		await Task.WhenAny(nodeTask, Task.Delay(TimeSpan.FromSeconds(10)));
 		Check("getbestblockhash answered through the SOCKS5 tunnel", rpcWorked && rpcHash == expectedHash);
 		Check("SOCKS5 CONNECT carried the hostname, not an IP (remote DNS)",
 			seenConnectHost.TryPeek(out string? connectedHost) && connectedHost == "node.invalid");
@@ -330,8 +358,9 @@ public static class Program
 		Check("RPC refuses to exist while Tor is down",
 			Throws<ClearnetBlockedException>(() => TorRpcClientFactory.Create(rpcEndpoint, NBitcoin.Network.RegTest, closedRpcGate, new Uri("socks5://127.0.0.1:1"))));
 
+		await Task.WhenAny(proxyTask, Task.Delay(TimeSpan.FromSeconds(5)));
 		socksListener.Stop();
-		httpListener.Stop();
+		nodeListener.Stop();
 
 		Console.WriteLine();
 		Console.WriteLine($"=== RESULT: {_passed} passed, {_failed} failed ===");
