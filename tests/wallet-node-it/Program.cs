@@ -76,8 +76,17 @@ public static class Program
 
 		string receiveAddress = wallet.GetReceiveAddress();
 		Console.WriteLine($"receive  : {receiveAddress}");
-		Check("receive address is valid for this network",
-			BitcoinAddress.TryParse(receiveAddress, out BitcoinAddress? parsed) && parsed.Network == network);
+		bool addressValid;
+		try
+		{
+			addressValid = BitcoinAddress.Create(receiveAddress, network).Network == network;
+		}
+		catch (Exception)
+		{
+			addressValid = false;
+		}
+
+		Check("receive address is valid for this network", addressValid);
 
 		// --- fund it -------------------------------------------------------------------------
 		const decimal funding = 1.0m;

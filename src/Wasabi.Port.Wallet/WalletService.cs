@@ -5,7 +5,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using NBitcoin;
+using NBitcoin.Policy;
 using Wasabi.Port.Policy;
+using WalletWasabi.Blockchain.Analysis.Clustering;
 using WalletWasabi.Blockchain.Keys;
 using WalletWasabi.Wallets;
 
@@ -127,10 +129,10 @@ public sealed class WalletService : IDisposable
 	/// <summary>Internal (change) address. Derived on chain 1 of the same account.</summary>
 	public string GetChangeAddress()
 	{
-		ExtPubKey changeChain = _keyManager.SegwitExtPubKey.Derive(1);
+		ExtPubKey changeChain = _keyManager.SegwitExtPubKey.Derive(1u);
 		int index = 0;
 		_keyManager.ToFile();
-		return changeChain.Derive(index).GetPublicKey().GetAddress(ScriptPubKeyType.Segwit, _network).ToString();
+		return changeChain.Derive((uint)index).GetPublicKey().GetAddress(ScriptPubKeyType.Segwit, _network).ToString();
 	}
 
 	public async Task<WalletBalance> GetBalanceAsync(CancellationToken cancellationToken = default)
@@ -160,7 +162,12 @@ public sealed class WalletService : IDisposable
 		int feeTargetBlocks = 6,
 		CancellationToken cancellationToken = default)
 	{
-		if (!BitcoinAddress.TryParse(destination.Trim(), out BitcoinAddress? toAddress))
+		BitcoinAddress toAddress;
+		try
+		{
+			toAddress = BitcoinAddress.Create(destination.Trim(), _network);
+		}
+		catch (Exception)
 		{
 			return (null, $"'{destination}' is not a valid address on {_network}.");
 		}
@@ -190,7 +197,7 @@ public sealed class WalletService : IDisposable
 
 		Money amount = Money.Coins(amountBtc);
 
-		var builder = new TransactionBuilder(_network);
+		var builder = _network.CreateTransactionBuilder();
 		foreach (NodeUtxo utxo in utxos)
 		{
 			builder.AddCoins(new Coin(utxo.OutPoint, utxo.TxOut));
@@ -207,7 +214,8 @@ public sealed class WalletService : IDisposable
 
 		Transaction transaction = builder.BuildTransaction(sign: true);
 
-		if (!builder.Verify(transaction, out TransactionPolicyError[]? errors))
+		TransactionPolicyError[] errors = builder.Check(transaction);
+		if (errors.Length > 0)
 		{
 			return (null, $"Transaction failed policy checks: {string.Join("; ", errors.Select(e => e.ToString()))}");
 		}

@@ -59,6 +59,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Wasabi.Port.Policy\Wasabi.Port.Policy.csproj" />
+    <ProjectReference Include="..\Wasabi.Port.Wallet\Wasabi.Port.Wallet.csproj" />
     <ProjectReference Include="..\..\external\WalletWasabi\WalletWasabi\WalletWasabi.csproj" />
   </ItemGroup>
 

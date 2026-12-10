@@ -256,6 +256,32 @@ public sealed class TorSupervisor
 	/// <c>TorProcessManager.IsTorRunningAsync</c> (offer no-auth <c>05 01 00</c>, expect <c>05 00</c>).
 	/// </summary>
 	/// <summary>
+	/// Stops the daemon. Called when the foreground service ends: an orphaned tor would keep
+	/// talking to the Tor network while the UI claims network activity is paused.
+	/// </summary>
+	public void Stop()
+	{
+		if (TorPid > 0)
+		{
+			try
+			{
+				_ = Kill(TorPid, 15); // SIGTERM
+			}
+			catch (Exception)
+			{
+				// Already gone.
+			}
+
+			TorPid = 0;
+		}
+
+		Gate.MarkUnavailable("tor stopped by the foreground service");
+	}
+
+	[DllImport("libc", SetLastError = true)]
+	private static extern int Kill(int pid, int signal);
+
+	/// <summary>
 	/// The transport must live in <c>nativeLibraryDir</c>, because Android 10+ refuses to exec a
 	/// file anywhere else and that directory is populated only from <c>jniLibs/&lt;abi&gt;/lib*.so</c>.
 	/// </summary>

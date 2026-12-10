@@ -221,5 +221,5 @@ public sealed class NodeRpcClient : IDisposable
 		return $"rejected: {first?["reject-reason"]?.ToString() ?? first?.ToString() ?? "unknown reason"}";
 	}
 
-	public void Dispose() => _rpc.Dispose();
+	public void Dispose() => _rpc.HttpClient?.Dispose();
 }
