@@ -1,0 +1,26 @@
+### host: Linux 6.1.190+ x86_64
+### cpu: 2 vCPU, mem: 1982 MB total, swap: 1 entries
+### /dev/kvm: ABSENT
+### android sdk: ABSENT
+### dotnet: 11.0.101
+### commit: 0d5de0c87ca34299c945641a76444274d3ef81f3
+
+=== dotnet build WalletWasabi/WalletWasabi.csproj -c Release ===
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  WalletWasabi -> /home/user/work/WalletWasabi/WalletWasabi/bin/Release/net11.0/WalletWasabi.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:03.13
+
+=== COLD BUILD: dotnet clean + build -c Release (--no-incremental) ===
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+/home/user/.tooling/dotnet/sdk/11.0.101/Roslyn/Microsoft.CSharp.Core.targets(97,5): error MSB6006: "csc" exited with code 143. [/home/user/work/WalletWasabi/WalletWasabi/WalletWasabi.csproj]
+=== retry build after aborted cold build ===
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+/home/user/.tooling/dotnet/sdk/11.0.101/Roslyn/Microsoft.CSharp.Core.targets(97,5): error MSB6006: "csc" exited with code 143. [/home/user/work/WalletWasabi/WalletWasabi/WalletWasabi.csproj]

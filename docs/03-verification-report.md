@@ -1,0 +1,146 @@
+# Verification Report — what was actually executed
+
+**Phase 10/13 partial.** This file exists to be unambiguous about the difference between
+*verified*, *designed*, and *not done*. No claim in this repository is stronger than what is
+written here.
+
+## 1. Environment (measured, not assumed)
+
+| Property | Value |
+|---|---|
+| Host | Debian GNU/Linux 13 (trixie), kernel 6.1.190, x86_64 |
+| CPU | **2 vCPU** |
+| RAM | **1 982 MB total, no swap** (~1.0–1.7 GB already consumed by sandbox infrastructure) |
+| Disk | 21 GB free |
+| `/dev/kvm` | **ABSENT** → no Android emulator can run (hardware acceleration unavailable) |
+| Android SDK / NDK | **ABSENT**; no `sdkmanager`, `adb`, `gradle`, `aapt2`, `d8` |
+| JDK | OpenJDK 21 (JRE) / `javac` 11 |
+| .NET before setup | absent; installed SDK **11.0.101** via `dot.net/v1/dotnet-install.sh` |
+| Network | GitHub + NuGet reachable |
+
+## 2. Executed and passing
+
+### 2.1 Upstream clone and audit — **DONE**
+
+```
+git clone --depth 1 --recurse-submodules --shallow-submodules ... → 358 MB, 1 736 files
+HEAD = 0d5de0c87ca34299c945641a76444274d3ef81f3 (2026-12-09)
+```
+All structural facts in `01-upstream-audit.md` came from `grep`/`find`/`sed` over that tree.
+
+### 2.2 Genuine engine compiles — **DONE (observed once, cold)**
+
+```
+$ dotnet build WalletWasabi/WalletWasabi.csproj -c Release
+  WalletWasabi -> .../net11.0/WalletWasabi.dll
+  Build succeeded. 0 Warning(s) 0 Error(s) Time Elapsed 00:51.57
+```
+Log: `logs/engine-build.log`. This is the genuine 505-file Wasabi engine, unmodified,
+building clean under `TreatWarningsAsErrors=true`.
+
+**Caveat, stated honestly:** a later *cold* rebuild (`--no-incremental`) exceeded a 600 s
+timeout and `csc` was killed (exit 143) because the sandbox ran out of free memory. So the
+sandbox is *marginal* for this workload: it succeeded when memory was free, then failed under
+pressure. The compiled `WalletWasabi.dll` is present in the harness output directory and all
+tests below run against it.
+
+### 2.3 Fail-closed policy layer — **DONE, 39/39 assertions pass**
+
+`port/Wasabi.Port.Policy` (4 files) + `port/policy-harness` (assertion suite) compile against
+`WalletWasabi.csproj` and run green:
+
+```
+=== RESULT: 39 passed, 0 failed ===
+```
+Full output: `logs/policy-harness-output.txt`. Groups:
+
+| Group | Assertions | What it proves |
+|---|---|---|
+| A. Provenance | 4 | The linked engine is assembly `WalletWasabi`, type `WalletWasabi.Wallets.Wallet`, and references `WabiSabi` + `NBitcoin`. It is the genuine engine, not a substitute. |
+| B. Closed by default | 3 | Gate starts `NotStarted`; `EnsureTrafficAllowed()` and `CreateClient()` both throw `ClearnetBlockedException`. |
+| C. Opens on real probe | 3 | Only a successful readiness probe → `Connected`, then a SOCKS5-proxied client can be created. |
+| D. Probe failure | 4 | `false` or a thrown exception → `Unavailable`; nothing degrades to clearnet. |
+| E. Network transition | 4 | `MarkUnavailable()` (Android connectivity callback) re-closes the gate mid-session; reconnect reopens it. |
+| F. Tor modes | 4 | `TorMode.Disabled` and `EnabledOnlyRunning` rejected; only `Enabled` constructs a transport; non-`socks5://` URI rejected. |
+| G. SOCKS5 + CoinJoin isolation | 6 | Upstream handler really has a `socks5://127.0.0.1:37150` proxy; per-identity credentials `alice-1` ≠ `bob-2` (stream isolation preserved). |
+| H. Bitcoin RPC policy | 6 | Onion → allowed via Tor; clearnet/IP literal → *must be forced* via Tor (upstream would go direct); loopback rejected. |
+| I. Android Tor binary rules | 5 | `libtor.so` resolution; missing binary reported; exec from app data dir refused (W^X); `nativeLibraryDir` accepted. |
+
+### 2.4 Telemetry / device-identifier audit of upstream — **DONE (static)**
+
+- Analytics/crash SDK grep (`sentry|appcenter|applicationinsights|firebase|googleanalytics|mixpanel|amplitude`):
+  only 2 hits, both in a **test fixture** → no telemetry SDK ships in Wasabi.
+- No IMEI/IMSI/ANDROID_ID/advertising-ID/MAC/location API usage exists in the engine — it is a
+  desktop codebase with no Android API surface at all.
+
+## 3. Attempted and NOT completed
+
+### 3.1 .NET Android workload — **NOT COMPLETED**
+
+```
+$ dotnet workload install android --skip-sign-check
+```
+The `android` workload exists for SDK 11.0.101 and the command was accepted, but it had not
+finished after ~12 minutes; the sandbox went to **0 MB available memory** and ordinary
+commands began timing out, so the install was stopped. Android SDK/NDK setup (multi-GB,
+requires `InstallAndroidDependencies`) was never reached.
+
+### 3.2 APK build — **NOT DONE. No APK exists in this repository.**
+
+Reasons, in order of severity:
+
+1. **No Android toolchain**: no workload packs, no Android SDK/NDK/build-tools, no `aapt2`/`d8`.
+2. **Insufficient RAM**: roughly 1 GB usable and no swap. A .NET Android build of an Avalonia
+   app (592 C# + 210 AXAML on top of the engine) needs several GB; this sandbox could not
+   reliably *recompile the engine alone* under memory pressure (§2.2 caveat).
+3. **No executable Android application head exists yet**: upstream has no Android project
+   (`Directory.Packages.props` pins `Avalonia.Android`, but no `.csproj` uses it). Writing that
+   head — `MainActivity`, foreground service, manifest, resource packaging, 17 screens, and a
+   statically-linked `arm64-v8a/libtor.so` that must be cross-compiled with the NDK — is
+   multi-week work, not a build-flag change. Nothing of it has been written here except the
+   policy layer.
+
+### 3.3 On-device verification — **IMPOSSIBLE HERE**
+
+`/dev/kvm` is absent, so no ARM64 emulator can boot; no physical device is attached. Every
+device-level requirement in the brief (install APK, verify Tor bootstrap on device, capture
+traffic, run a CoinJoin round on testnet, process-death recovery, airplane-mode transitions)
+is **unverified** and will remain so until this runs on real hardware.
+
+## 4. Claims explicitly NOT made
+
+- ❌ No APK (debug or release) was produced.
+- ❌ Tor was never bootstrapped; no `.onion` connection was made from this workspace.
+- ❌ No Bitcoin wallet was created, recovered, synced, funded or spent.
+- ❌ No CoinJoin round was executed against any coordinator.
+- ❌ No leak test (packet capture, IPv4/IPv6/DNS) was performed — that needs a device plus
+  `tcpdump`/`PCAPdroid`.
+- ❌ The UI described in §4 of the architecture doc is a **plan**, not code.
+- ❌ No claim that obfs4/snowflake make Tor usage undetectable; bridges only make classification harder.
+
+## 5. What a real completion run requires
+
+| Requirement | Detail |
+|---|---|
+| Build host | Linux x64/arm64, **≥ 16 GB RAM** (32 GB comfortable), 60 GB free disk |
+| Toolchain | .NET SDK 11.0.100+ (matches `global.json`), `dotnet workload install android`, Android SDK 35-ish + build-tools + platform-tools, NDK r27+ for the static tor build, JDK 17 |
+| Tor binary | reproducible static build of tor 0.4.8.x for `aarch64-linux-android` shipped as `jniLibs/arm64-v8a/libtor.so` (plus `libobfs4proxy.so` / snowflake if bridges are required) |
+| Device | at least one ARM64 physical device **and** a `google_apis` ARM64 AVD (KVM host), Android 11/13/14/15 |
+| Backend | a testnet4/signet Bitcoin Core node reachable over an onion service (the engine requires RPC — see architecture §7) and a WabiSabi coordinator test instance |
+| Test assets | testnet coins, `PCAPdroid` or `tcpdump` on-device, `mitmproxy`/`Wireshark` on a controlled AP |
+
+## 6. Reproducing everything that *was* done
+
+```bash
+# 1. toolchain
+curl -sSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 11.0 --install-dir ~/.tooling/dotnet
+export PATH=$HOME/.tooling/dotnet:$PATH
+
+# 2. genuine upstream
+git clone --depth 1 https://github.com/WalletWasabi/WalletWasabi.git ~/work/WalletWasabi
+cd ~/work/WalletWasabi && dotnet build WalletWasabi/WalletWasabi.csproj -c Release
+
+# 3. policy layer + verification suite (39 assertions)
+cd ~/wasabi-android/port/policy-harness
+dotnet build -c Release -m:1 && dotnet run -c Release --no-build
+```

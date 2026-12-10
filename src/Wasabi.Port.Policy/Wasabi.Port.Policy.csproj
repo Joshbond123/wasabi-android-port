@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Portable (no-Android-API) enforcement layer for the Wasabi Android port.
+    It compiles against the GENUINE upstream engine project (WalletWasabi.csproj)
+    so that any upstream API drift breaks the build immediately instead of
+    silently diverging from Wasabi.
+
+    NOTHING in this project re-implements wallet, Bitcoin, crypto or WabiSabi logic.
+    It only decides *whether traffic is allowed at all* and *where it is routed*.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>15</LangVersion>
+    <RootNamespace>Wasabi.Port.Policy</RootNamespace>
+    <AssemblyName>Wasabi.Port.Policy</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../external/WalletWasabi/WalletWasabi/WalletWasabi.csproj" />
+  </ItemGroup>
+
+</Project>

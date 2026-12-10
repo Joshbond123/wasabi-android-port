@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Android application head for the Wasabi Wallet port.
+
+    Design constraints (see docs/02-android-port-architecture.md):
+      * The genuine WalletWasabi engine is referenced by PROJECT, never vendored or replaced.
+      * No Avalonia: this first head uses plain Android views so the build stays small and
+        trustworthy. The 17-screen UI is a later phase.
+      * No trimming: the engine must not be altered or partially removed by the linker.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>26</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>15</LangVersion>
+
+    <ApplicationId>io.wasabiwallet.android</ApplicationId>
+    <ApplicationTitle>Wasabi Wallet</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1.0-dev</ApplicationDisplayVersion>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+
+    <!-- Keep the engine intact: no linker input handling, no AOT surprises. -->
+    <PublishTrimmed>false</PublishTrimmed>
+    <AndroidLinkMode>None</AndroidLinkMode>
+    <RunAOTCompilation>false</RunAOTCompilation>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Wasabi.Port.Policy\Wasabi.Port.Policy.csproj" />
+    <ProjectReference Include="..\..\external\WalletWasabi\WalletWasabi\WalletWasabi.csproj" />
+  </ItemGroup>
+
+</Project>

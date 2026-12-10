@@ -1,0 +1,17 @@
+# build output
+bin/
+obj/
+out/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# genuine upstream source, cloned by scripts/fetch-upstream.sh
+external/
+
+# tooling
+.tooling/
+*.user
+.vs/
+.idea/

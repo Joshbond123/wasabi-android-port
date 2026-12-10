@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Zero-dependency assertion harness (no xunit/test-sdk packages, so it runs anywhere).
+    It is a real test suite: it exercises the fail-closed policy against the genuine
+    upstream WalletWasabi engine types (TorMode, OnionHttpClientFactory, WebProxy wiring).
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>15</LangVersion>
+    <RootNamespace>Wasabi.Port.Policy.Harness</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../src/Wasabi.Port.Policy/Wasabi.Port.Policy.csproj" />
+  </ItemGroup>
+
+</Project>

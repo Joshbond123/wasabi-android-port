@@ -1,0 +1,56 @@
+=== Wasabi Android port — fail-closed policy verification ===
+Engine assembly : WalletWasabi v1.0.0.0
+Location        : /home/user/wasabi-android/port/policy-harness/bin/Release/net11.0/WalletWasabi.dll
+Runtime         : 11.0.1 / linux-x64
+
+-- A. Provenance — genuine engine is linked, not a reimplementation
+   PASS  engine assembly is 'WalletWasabi'
+   PASS  wallet engine type comes from WalletWasabi.Wallets
+   PASS  WabiSabi protocol package is referenced by the engine
+   PASS  NBitcoin (Bitcoin protocol implementation) is referenced
+-- B. Fail-closed gate — no traffic before Tor is verified
+   PASS  gate starts closed (NotStarted)
+   PASS  traffic blocked while closed
+   PASS  HTTP client creation blocked while closed
+-- C. Gate opens only after a successful Tor readiness probe
+   PASS  probe success => Connected
+   PASS  proxied client can be created once connected
+   PASS  traffic allowed once connected
+-- D. Failed probe keeps the network closed
+   PASS  probe failure => Unavailable
+   PASS  traffic blocked after failed probe
+   PASS  probe exception => Unavailable (no clearnet fallback)
+   PASS  no exception escapes as a silent success
+-- E. Network transitions re-close the gate (Wi-Fi -> mobile data, airplane mode)
+   PASS  connected before transition
+   PASS  gate re-closed on transition
+   PASS  traffic blocked during reconnect
+   PASS  reconnects back to Connected
+-- F. Tor mode handling — the clearnet branch is removed, not patched
+   PASS  TorMode.Disabled is rejected (upstream would use a direct handler)
+   PASS  TorMode.EnabledOnlyRunning is rejected (app must own Tor on Android)
+   PASS  TorMode.Enabled is accepted
+   PASS  non-socks5 proxy URI is rejected
+-- G. SOCKS5 enforcement and CoinJoin identity isolation (upstream behaviour retained)
+   PASS  handler is proxied (proxy is not null)
+   PASS  proxy scheme is socks5
+   PASS  proxy address points at local Tor SOCKS port
+   PASS  alice credential identity is 'alice-1'
+   PASS  bob credential identity is 'bob-2'
+   PASS  alice and bob do not share SOCKS credentials (stream isolation)
+-- H. Bitcoin RPC transport — upstream clearnet leak identified and closed
+   PASS  onion RPC allowed via Tor
+   PASS  clearnet RPC must be forced onto Tor (upstream would go direct)
+   PASS  IP-literal RPC must be forced onto Tor
+   PASS  loopback RPC rejected on Android
+   PASS  upstream direct-connect logic is detectable for clearnet hosts
+   PASS  upstream does not direct-connect onion hosts
+-- I. Android Tor binary provisioning — W^X constraints encoded
+   PASS  binary path resolves to libtor.so in nativeLibraryDir
+   PASS  missing binary is reported, not silently ignored
+   PASS  packaged binary in nativeLibraryDir validates
+   PASS  in-data-dir binary is refused (Android 10+ W^X)
+   PASS  nativeLibraryDir binary is accepted as executable location
+
+=== RESULT: 39 passed, 0 failed ===
+All fail-closed policy assertions passed against the genuine WalletWasabi engine.

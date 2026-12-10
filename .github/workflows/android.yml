@@ -1,0 +1,153 @@
+name: android
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_VERSION_CHANNEL: "11.0"
+  UPSTREAM_COMMIT: "0d5de0c87ca34299c945641a76444274d3ef81f3"
+
+jobs:
+  build:
+    name: Build APKs (arm64 + x86_64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Report runner capacity
+        run: |
+          echo "vCPU : $(nproc)"
+          echo "RAM  : $(free -g | awk '/Mem:/{print $2}') GB"
+          echo "disk : $(df -h / | awk 'NR==2{print $4}') free"
+
+      - name: Install .NET SDK ${{ env.DOTNET_VERSION_CHANNEL }}
+        run: |
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o dotnet-install.sh
+          bash dotnet-install.sh --channel "$DOTNET_VERSION_CHANNEL" --install-dir "$HOME/.dotnet"
+          echo "$HOME/.dotnet" >> "$GITHUB_PATH"
+          echo "DOTNET_ROOT=$HOME/.dotnet" >> "$GITHUB_ENV"
+
+      - name: Select JDK 17
+        run: |
+          JDK=$(find /usr/lib/jvm -maxdepth 1 -type d -name "*17*" | head -1)
+          echo "JAVA_HOME=$JDK" >> "$GITHUB_ENV"
+          "$JDK/bin/java" -version
+
+      - name: Install .NET Android workload
+        run: |
+          dotnet --version
+          dotnet workload install android --skip-sign-check
+          dotnet workload list
+
+      - name: Fetch genuine upstream Wasabi (pinned commit)
+        run: ./scripts/fetch-upstream.sh
+
+      - name: Cache NuGet
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ env.UPSTREAM_COMMIT }}-${{ hashFiles('**/*.csproj', '**/Directory.Packages.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Install Android SDK dependencies required by the workload
+        run: |
+          dotnet build src/Wasabi.Android/Wasabi.Android.csproj \
+            -t:InstallAndroidDependencies \
+            -f net11.0-android \
+            -p:AndroidSdkDirectory="$ANDROID_HOME" \
+            -p:JavaSdkDirectory="$JAVA_HOME" \
+            -p:AcceptAndroidSDKLicenses=True \
+            -v minimal
+
+      - name: Build Debug APKs
+        run: |
+          set -euo pipefail
+          for rid in android-arm64 android-x64; do
+            echo "::group::build $rid"
+            dotnet build src/Wasabi.Android/Wasabi.Android.csproj \
+              -c Debug \
+              -p:RuntimeIdentifier="$rid" \
+              -p:AndroidSdkDirectory="$ANDROID_HOME" \
+              -v minimal
+            echo "::endgroup::"
+          done
+
+      - name: Collect APKs
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          find src -name '*.apk' -print0 | while IFS= read -r -d '' f; do
+            abi=$(basename "$(dirname "$f")")
+            cp "$f" "out/wasabi-${abi}-$(basename "$f")"
+          done
+          ls -l out
+          for f in out/*.apk; do echo "--- $f"; sha256sum "$f"; done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasabi-android-debug-apk
+          path: out/*.apk
+          if-no-files-found: error
+
+  emulator-test:
+    name: Install + run on Android emulator
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: wasabi-android-debug-apk
+          path: apk
+
+      - name: Enable KVM for hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Boot emulator, install, run on-device assertions
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 31
+          target: default
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -accel on
+          script: |
+            set -euo pipefail
+            APK=$(ls apk/*x64*.apk | head -1)
+            echo "Installing $APK"
+            adb install -r "$APK"
+            adb shell pm list packages | grep io.wasabiwallet.android
+            adb shell am start -n io.wasabiwallet.android/io.wasabiwallet.android.MainActivity
+            echo "Waiting for diagnostics…"
+            for i in $(seq 1 30); do
+              sleep 2
+              if adb logcat -d -s WasabiSelfTest | grep -q "WASABI_POLICY"; then break; fi
+            done
+            adb logcat -d -s WasabiSelfTest > selftest.log || true
+            echo "----- on-device self-test output -----"
+            cat selftest.log
+            echo "-------------------------------------"
+            grep -q "WASABI_SELFTEST OK" selftest.log
+            grep -q "WASABI_POLICY OK" selftest.log
+            adb shell dumpsys package io.wasabiwallet.android | grep -E "versionName|requested permissions|ACCESS_NETWORK_STATE|INTERNET" || true
+            adb exec-out screencap -p > device-screen.png || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-evidence
+          path: |
+            selftest.log
+            device-screen.png
+          if-no-files-found: warn

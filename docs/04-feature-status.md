@@ -1,0 +1,50 @@
+# Feature status matrix
+
+Mapping of the 20 required wallet functions to reality **as of this workspace**.
+Legend:
+
+- **ENGINE-READY** — implemented in the genuine upstream engine and reused verbatim; no Android-specific work *known* to be needed for the logic itself.
+- **HOST-BLOCKED** — logic exists upstream, but the Android host (UI/service/Tor/backend) that would exercise it is not built.
+- **BLOCKED-ARCH** — cannot work until the Bitcoin-backend decision is made (see `02-android-port-architecture.md` §7).
+- **NOT BUILT** — no code exists in this port for it yet.
+
+| # | Feature | Status | Notes |
+|---|---|---|---|
+| 1 | Create new Bitcoin wallet | HOST-BLOCKED | `WalletGenerator`/`KeyManager` upstream; needs `MainActivity` + storage paths + UI. |
+| 2 | Recover existing wallet | HOST-BLOCKED | Upstream recovery (12/24-word, extkey, descriptors) reused; needs UI + Keystore-backed passphrase. |
+| 3 | Generate addresses | ENGINE-READY | `Wallet.KeyManager.GetNextReceiveKey`; exposed via `Bootstrap.cs` `generate-address`. |
+| 4 | Receive Bitcoin | HOST-BLOCKED | Address generation works; needs QR/receive screen (skia/QRackers → Android). |
+| 5 | Send Bitcoin | BLOCKED-ARCH | `TransactionFactory` + `build-tx` exist; broadcast needs a node/backend via Tor. |
+| 6 | Display balances | BLOCKED-ARCH | Wallet balance is computed locally, but coins come from filter sync → needs backend. |
+| 7 | Transaction history | BLOCKED-ARCH | `AllTransactionStore`/SQLite ready; populated only by sync. |
+| 8 | Synchronize transactions | BLOCKED-ARCH | Requires Bitcoin Core RPC (or a new CF backend). `SyncRequester`/`WalletFilterProcessor` reused. |
+| 9 | Estimate fees | ENGINE-READY | `FeeRateProviders` (block.xyz / mempool.space, onion where available) — routed through the fail-closed factory. |
+| 10 | Build & sign transactions | ENGINE-READY | `TransactionFactory` + NBitcoin signing, unmodified. |
+| 11 | Broadcast transactions | BLOCKED-ARCH + Tor | `TransactionBroadcaster` onion/clearnet pairs exist; needs gate-open Tor + node. |
+| 12 | Multiple wallets | HOST-BLOCKED | `WalletManager` upstream; needs UI + per-wallet Keystore wrapping. |
+| 13 | Wallet backups | NOT BUILT | Upstream has file-based backup; Android needs SAF export + `FLAG_SECURE` + no-cloud-backup rules. |
+| 14 | Coin selection / coin control | ENGINE-READY | `SmartCoinSelector`/`ChangelessTransactionCoinSelector` unmodified; needs UI. |
+| 15 | WabiSabi CoinJoin | BLOCKED-ARCH + HOST | Genuine `WabiSabi`/`CoinJoin` client kept; needs coordinator + long-lived foreground session. |
+| 16 | Automatic CoinJoin | BLOCKED-ARCH + HOST | `AutoCoinJoin` logic upstream; Android background restrictions untested. |
+| 17 | Manual CoinJoin controls | HOST-BLOCKED | Upstream `CoinJoinManager` command path exists; needs UI. |
+| 18 | CoinJoin progress monitoring | HOST-BLOCKED | Upstream `StatusContainer`/event bus exists; needs service + notification. |
+| 19 | Privacy-related settings | NOT BUILT | Upstream `PersistentConfig` exists; mobile settings screens/Tor-bridge screen not written. |
+| 20 | Confirmation monitoring | BLOCKED-ARCH | Needs sync → backend. |
+
+## Cross-cutting requirements
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| Genuine Wasabi engine reused (no substitute) | **MET** | engine builds unmodified; test group A asserts provenance |
+| No fake CoinJoin / mock wallet / placeholder tx data | **MET (by absence)** | nothing was faked; nothing pretends to work |
+| Genuine WabiSabi retained | **MET** | `WabiSabi` 1.3.1 + `WalletWasabi/CoinJoin` untouched |
+| Zero clearnet fallback | **PARTIAL, tested at policy level** | `TorGate` + `FailClosedHttpClientFactory`; P2P node path still unguarded (`02 §3` table) |
+| Upstream clearnet leaks closed | **MET at policy level** | `BitcoinRpcTransportPolicy` + 6 assertions |
+| Embedded Tor (no Orbot) | **DESIGNED, not built** | `libtor.so` plan + `AndroidTorProcessManager` seam; no binary built |
+| Pluggable transports (obfs4/snowflake) | **DESIGNED, not built** | upstream `Bridges` + `TorTransportPluginsDir` exist; binaries not built |
+| Device-data minimisation | **MET (static)** | no telemetry/identifier APIs in engine; manifest permission list drafted |
+| Android Keystore for wallet keys | **DESIGNED, not built** | architecture §5 |
+| Encrypted SQLite | **OPEN DECISION** | upstream uses unencrypted `bundle_e_sqlite3`; SQLCipher swap is a documented deviation |
+| Foreground service / process-death recovery | **DESIGNED, not built** | architecture §6 |
+| Test suite (wallet/Tor leak/CoinJoin/Android) | **PARTIAL** | 39 policy assertions pass; all device, leak, wallet and CoinJoin tests NOT run |
+| Debug + release-signed APK | **NOT DONE** | no APK exists; see `03-verification-report.md` §3.2 |
