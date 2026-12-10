@@ -119,7 +119,8 @@ public static class TorRpcClientFactory
 		{
 			BlockchainInfo info = await client.GetBlockchainInfoAsync(cancellationToken).ConfigureAwait(false);
 
-			string chain = info.ChainName?.ToString() ?? "unknown";
+			// BlockchainInfo.Chain is the node's own Network, deserialized from getblockchaininfo.
+			string chain = info.Chain?.ChainName.ToString() ?? "unknown";
 			long blocks = (long)info.Blocks;
 			long headers = (long)info.Headers;
 			double progress = info.VerificationProgress;

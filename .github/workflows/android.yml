@@ -246,8 +246,10 @@ jobs:
             bitcoin-cli -regtest -datadir="$HOME/btc" -rpcuser=alice -rpcpassword=s3cret -rpcport=18443 getblockcount >/dev/null 2>&1 && break
             sleep 1
           done
-          ADDR=$(bitcoin-cli -regtest -datadir="$HOME/btc" -rpcuser=alice -rpcpassword=s3cret -rpcport=18443 getnewaddress)
-          bitcoin-cli -regtest -datadir="$HOME/btc" -rpcuser=alice -rpcpassword=s3cret -rpcport=18443 generatetoaddress 101 "$ADDR" >/dev/null
+          CLI="bitcoin-cli -regtest -datadir=$HOME/btc -rpcuser=alice -rpcpassword=s3cret -rpcport=18443"
+          $CLI -named createwallet wallet_name=regtest_ci descriptors=true >/dev/null
+          ADDR=$($CLI -rpcwallet=regtest_ci getnewaddress)
+          $CLI -rpcwallet=regtest_ci generatetoaddress 101 "$ADDR" >/dev/null
           echo "height = $(bitcoin-cli -regtest -datadir=$HOME/btc -rpcuser=alice -rpcpassword=s3cret -rpcport=18443 getblockcount)"
 
       - name: Publish the node as a Tor onion service

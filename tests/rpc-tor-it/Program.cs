@@ -77,7 +77,7 @@ public static class Program
 
 		Console.WriteLine($"probe     : {probe.Detail}");
 		Check("node answered getblockchaininfo over Tor", probe.Ok);
-		Check("node reports the regtest chain", probe.Chain.Contains("regtest", StringComparison.OrdinalIgnoreCase));
+		Check("node itself reports the regtest chain", probe.Chain.Contains("regtest", StringComparison.OrdinalIgnoreCase));
 		Check("node reports a mined height (> 0)", probe.Blocks > 0);
 		Check("node is not still in initial block download", !probe.InitialBlockDownload);
 
