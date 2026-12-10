@@ -13,11 +13,26 @@ The wallet money path (`WALLET RESULT: 16 passed, 0 failed`) ran in the
 `Real Bitcoin Core node over real Tor` job against a regtest node published as a v3 onion service;
 its assertions are transcribed in `docs/03-verification-report.md` §7.3.
 
-APKs: https://github.com/Joshbond123/wasabi-android-port/releases/tag/v0.5.0-wallet
+## APKs - and which one to install
+
+Verified on the published bytes, not assumed:
+
+| File | ABI | Size | Signature |
+|---|---|---|---|
+| `WasabiAndroid-0.5.0-arm64.apk` | arm64-v8a | 57,435,637 B | ✅ v1 `META-INF/ANDROIDD.RSA` + v2 block |
+| `WasabiAndroid-0.5.0-x86_64-emulator.apk` | x86_64 | 60,663,243 B | ✅ same |
+
+Download `-arm64` for a real phone, `-x86_64-emulator` only for an emulator.
+
+The two unsigned companions that Xamarin.Android also emits (`…android.apk`, no `-Signed`) were
+deleted from the release after checking them: neither contains `META-INF/*.RSA` nor an
+`APK Sig Block 42`, i.e. they are unsigned intermediates and Android refuses them with
+*"App not installed"*. Only the signed pair is offered.
 
 ```
-52d9186e…8cd1c  wasabi-android-arm64-io.wasabiwallet.android.apk        57,426,196 B
-ff607c7a…7fd6b1 wasabi-android-arm64-io.wasabiwallet.android-Signed.apk 57,435,637 B
-093714d0…8edfe  wasabi-android-x64-io.wasabiwallet.android.apk          60,652,700 B
-f3e77e7e…8224bb wasabi-android-x64-io.wasabiwallet.android-Signed.apk   60,663,243 B
+cert         subject=C=US, O=Android, CN=Android Debug  (debug key - testnet/signet only)
+sha256 arm64 ff607c7a240ac6a474274473a4b5673f0b6f08382c16657ec139f2a8a27fd6b1
+sha256 x86_6 f3e77e7ef3bfa8b6a6585f6a306a1977ca5bd571a249e8cd713cd8a7e18224bb
 ```
+
+Release: https://github.com/Joshbond123/wasabi-android-port/releases/tag/v0.5.0-wallet

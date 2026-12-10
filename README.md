@@ -37,7 +37,13 @@ WASABI_POLICY OK  | gate open and transport created
 ```
 
 Get the APK: [v0.5.0-wallet](https://github.com/Joshbond123/wasabi-android-port/releases/tag/v0.5.0-wallet)
-(`arm64` for phones, `x86_64` for emulators, debug key — never use with real funds).
+
+- **`WasabiAndroid-0.5.0-arm64.apk`** — any real phone.
+- `WasabiAndroid-0.5.0-x86_64-emulator.apk` — x86_64 emulators only.
+
+Both are debug-signed (v1 + v2 verified on the published bytes); never use them with real funds.
+The unsigned intermediates the build also emits were deleted from the release — Android rejects
+them with "App not installed".
 
 **Money actually moves, through genuine upstream code.** Against a regtest node published as a
 v3 onion service: wallet created and encrypted at rest, mnemonic shown once, recovered to the
