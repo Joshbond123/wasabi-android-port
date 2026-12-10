@@ -10,9 +10,9 @@ Legend:
 
 | # | Feature | Status | Notes |
 |---|---|---|---|
-| 1 | Create new Bitcoin wallet | HOST-BLOCKED | `WalletGenerator`/`KeyManager` upstream; needs `MainActivity` + storage paths + UI. |
-| 2 | Recover existing wallet | HOST-BLOCKED | Upstream recovery (12/24-word, extkey, descriptors) reused; needs UI + Keystore-backed passphrase. |
-| 3 | Generate addresses | ENGINE-READY | `Wallet.KeyManager.GetNextReceiveKey`; exposed via `Bootstrap.cs` `generate-address`. |
+| 1 | Create new Bitcoin wallet | **PROVEN on device** (offline) | `WalletGenerator`/`KeyManager` upstream; needs `MainActivity` + storage paths + UI. |
+| 2 | Recover existing wallet | **PROVEN on device** (mnemonic round-trip) | Upstream recovery (12/24-word, extkey, descriptors) reused; needs UI + Keystore-backed passphrase. |
+| 3 | Generate addresses | **PROVEN on device** | `Wallet.KeyManager.GetNextReceiveKey`; exposed via `Bootstrap.cs` `generate-address`. |
 | 4 | Receive Bitcoin | HOST-BLOCKED | Address generation works; needs QR/receive screen (skia/QRackers → Android). |
 | 5 | Send Bitcoin | BLOCKED-ARCH | `TransactionFactory` + `build-tx` exist; broadcast needs a node/backend via Tor. |
 | 6 | Display balances | BLOCKED-ARCH | Wallet balance is computed locally, but coins come from filter sync → needs backend. |
@@ -40,11 +40,11 @@ Legend:
 | Genuine WabiSabi retained | **MET** | `WabiSabi` 1.3.1 + `WalletWasabi/CoinJoin` untouched |
 | Zero clearnet fallback | **PARTIAL, tested at policy level** | `TorGate` + `FailClosedHttpClientFactory`; P2P node path still unguarded (`02 §3` table) |
 | Upstream clearnet leaks closed | **MET at policy level** | `BitcoinRpcTransportPolicy` + 6 assertions |
-| Embedded Tor (no Orbot) | **DESIGNED, not built** | `libtor.so` plan + `AndroidTorProcessManager` seam; no binary built |
+| Embedded Tor (no Orbot) | **DESIGNED, not built** | `libtor.so` plan + `AndroidTorProcessManager` seam; no binary built — gate therefore stays closed on device (verified) |
 | Pluggable transports (obfs4/snowflake) | **DESIGNED, not built** | upstream `Bridges` + `TorTransportPluginsDir` exist; binaries not built |
-| Device-data minimisation | **MET (static)** | no telemetry/identifier APIs in engine; manifest permission list drafted |
+| Device-data minimisation | **MET (verified on device)** | no telemetry/identifier APIs in engine; on-device permission list is `INTERNET` + `ACCESS_NETWORK_STATE` only |
 | Android Keystore for wallet keys | **DESIGNED, not built** | architecture §5 |
 | Encrypted SQLite | **OPEN DECISION** | upstream uses unencrypted `bundle_e_sqlite3`; SQLCipher swap is a documented deviation |
 | Foreground service / process-death recovery | **DESIGNED, not built** | architecture §6 |
 | Test suite (wallet/Tor leak/CoinJoin/Android) | **PARTIAL** | 39 policy assertions pass; all device, leak, wallet and CoinJoin tests NOT run |
-| Debug + release-signed APK | **NOT DONE** | no APK exists; see `03-verification-report.md` §3.2 |
+| Debug APK, installed and run on an emulator | **DONE** | `03-verification-report.md` §7; release-signed APK still outstanding |

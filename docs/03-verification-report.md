@@ -144,3 +144,49 @@ cd ~/work/WalletWasabi && dotnet build WalletWasabi/WalletWasabi.csproj -c Relea
 cd ~/wasabi-android/port/policy-harness
 dotnet build -c Release -m:1 && dotnet run -c Release --no-build
 ```
+
+## 7. CI run on GitHub Actions — EXECUTED, PASSING
+
+The blockers in §3 were environment limitations, not project limitations. The same tree was
+built and tested on a GitHub-hosted `ubuntu-latest` runner (4 vCPU / 16 GB), where the Android
+toolchain and KVM are available.
+
+| Step | Result |
+|---|---|
+| .NET SDK 11.0.101 install | success |
+| `dotnet workload install android` | success |
+| Genuine upstream clone at pinned commit `0d5de0c8` | success |
+| `InstallAndroidDependencies` (SDK/NDK/licenses) | success |
+| Build Debug APK for `android-arm64` and `android-x64` | **success** |
+| Install APK on Android 12 x86_64 emulator (`adb install`) | **success** |
+| Launch `io.wasabiwallet.android.MainActivity` | **success** |
+| On-device wallet create + recover assertion | **PASS** — `WASABI_SELFTEST OK` |
+| On-device fail-closed assertion | **PASS** — `WASABI_POLICY OK` |
+| Permission surface on device | `INTERNET`, `ACCESS_NETWORK_STATE` only |
+
+Raw on-device output (`evidence/on-device-selftest.log`):
+
+```
+WASABI_SELFTEST OK | wallet create+recover OK (tb1qdavzkqhpd3w6x7ka0lnnn6eyd6s4zyj233h9mm)
+WASABI_POLICY OK | clearnet refused while Tor unavailable
+```
+
+The address is derived by unmodified upstream `KeyManager` code on the device, and the
+recovery round-trip proves deterministic re-derivation (BIP84 testnet path `84'/1'/0'/0/0`,
+master fingerprint `2563d025`).
+
+Three real build defects were found and fixed in this loop (all recorded in git history):
+
+1. `RunAOTCompilation=false` is rejected by the .NET 11 **CoreCLR** Android runtime (XA1044).
+2. `System.OperationCanceledException` is ambiguous against `Android.OS.OperationCanceledException`.
+3. Debug builds default to **fast deployment**, so the APK contains no managed assemblies and a
+   plain `adb install` dies with `Failed to load System.Private.CoreLib.dll`. Fixed with
+   `EmbedAssembliesIntoApk=true`.
+
+### Still NOT verified in CI
+
+- Tor bootstrap on device — impossible in this build: no `libtor.so` is packaged, so the gate is
+  correctly closed. The APK therefore makes **no** network request at all.
+- Sync, balance, send/receive, CoinJoin, background/process-death recovery, leak capture.
+- Release signing with a real key (the published APKs use the throwaway debug key).
+- Untrimmed debug APKs are ~46-50 MB because the engine is deliberately not trimmed.

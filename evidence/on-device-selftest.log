@@ -1,0 +1,3 @@
+--------- beginning of main
+12-10 06:58:04.948  1849  2008 I WasabiSelfTest: WASABI_SELFTEST OK | wallet create+recover OK (tb1qdavzkqhpd3w6x7ka0lnnn6eyd6s4zyj233h9mm)
+12-10 06:58:04.972  1849  2008 I WasabiSelfTest: WASABI_POLICY OK | clearnet refused while Tor unavailable

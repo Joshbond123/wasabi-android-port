@@ -12,12 +12,23 @@ re-implemented, never mocked.
 | | |
 |---|---|
 | Genuine engine builds from source | ✅ verified, 0 warnings |
-| Genuine engine **runs on Android** (wallet create + recover, offline) | ✅ asserted on an emulator in CI |
-| Fail-closed Tor-only policy layer | ✅ 39/39 assertions + on-device assertion |
-| Installable APK | ✅ built in CI (debug-signed, arm64 + x86_64) |
+| Genuine engine **runs on Android** (wallet create + recover, offline) | ✅ **asserted on an emulator in CI** — `WASABI_SELFTEST OK` |
+| Fail-closed Tor-only policy layer | ✅ 39/39 local assertions **+ on-device** `WASABI_POLICY OK` |
+| Installable APK | ✅ **built and installed on device** — arm64 + x86_64, debug-signed |
+| Permission surface | ✅ on device: `INTERNET`, `ACCESS_NETWORK_STATE` only |
 | Embedded Tor (`libtor.so`) | ❌ **not shipped** — gate stays closed, app makes zero network calls |
 | Wallet UI (17 screens), sync, send/receive, CoinJoin | ❌ not built yet |
 | Bitcoin backend | ❌ undecided — the engine requires Bitcoin Core RPC (see `docs/02` §7) |
+
+On-device evidence from the emulator run (Android 12, x86_64), captured by CI:
+
+```
+WASABI_SELFTEST OK | wallet create+recover OK (tb1qdavzkqhpd3w6x7ka0lnnn6eyd6s4zyj233h9mm)
+WASABI_POLICY OK | clearnet refused while Tor unavailable
+```
+
+Get the APK: [releases](https://github.com/Joshbond123/wasabi-android-port/releases/tag/v0.1.0-dev)
+(`arm64` for phones, `x86_64` for emulators, debug key — never use with real funds).
 
 The app deliberately ships **without** a Tor binary. The consequence is not a broken build:
 it is the required fail-closed behaviour. With no verified Tor transport, the gate never
