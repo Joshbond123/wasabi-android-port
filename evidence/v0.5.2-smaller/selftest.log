@@ -1,0 +1,7 @@
+--------- beginning of main
+12-11 09:55:38.559  1921  2094 I WasabiSelfTest: WASABI_SELFTEST OK | wallet create+recover OK (tb1qfwy6m2dn07c4a48psp0jc0g47rf8pd3x8lj2uc)
+12-11 09:55:38.693  1921  2094 I WasabiSelfTest: WASABI_SCREENS OK | all 17 screens rendered from live state
+12-11 09:55:38.696  1921  2095 I WasabiSelfTest: WASABI_PT OK | obfs4 transport executed from nativeLibraryDir (pid 2202) | bridges: plain Tor (connection is identifiable as Tor on the wire)
+12-11 09:55:50.421  1921  2201 I WasabiSelfTest: WASABI_TOR OK | SOCKS5 up and exit verified as Tor (185.220.101.190) [plain Tor (connection is identifiable as Tor on the wire)]
+12-11 09:55:50.422  1921  2201 I WasabiSelfTest: WASABI_NODE SKIP | no Bitcoin node configured on this device
+12-11 09:55:50.422  1921  2201 I WasabiSelfTest: WASABI_POLICY OK | gate open and transport created

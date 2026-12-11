@@ -299,3 +299,26 @@ signatures, 176,772,667 B, sha256 `c2b0272…50fad2`.
 Not yet proven: that the app *runs* on a 32-bit ARM device. It installs and the code path is
 identical, but until a 32-bit phone is tested, "installs on 32-bit" is the claim, not "works on
 32-bit".
+
+### 7.5 Size: 176.8 MB → 57–61 MB — run `48757672773` (all nine jobs green)
+
+Measured first, in the published APK:
+
+```
+lib/arm64-v8a/libassembly-store.so    126.0 MB uncompressed / 41.1 MB stored
+lib/armeabi-v7a/libassembly-store.so  122.6 MB uncompressed / 43.3 MB stored
+lib/x86_64/libassembly-store.so       119.1 MB uncompressed / 43.2 MB stored
+```
+
+Three copies of the same managed assemblies — ~123 MB of the 176.8 MB universal APK was pure
+duplication. Building one APK per ABI removes it:
+
+| APK | Size |
+|---|---|
+| armeabi-v7a | 58,883,489 B |
+| arm64-v8a | 57,609,605 B |
+| x86_64 | 60,837,211 B |
+
+The 90 MB budget is now a CI gate: a step fails the build if an APK exceeds it, carries more than
+one ABI, lacks that ABI's `libtor.so`, or lacks the launcher icon. Trimming/linking was rejected:
+it would have saved more and altered the engine, which is not negotiable.

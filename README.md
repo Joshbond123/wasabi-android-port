@@ -14,7 +14,7 @@ re-implemented, never mocked.
 | Genuine engine builds from source | ✅ verified, 0 warnings |
 | Genuine engine **runs on Android** (wallet create + recover, offline) | ✅ **asserted on an emulator in CI** — `WASABI_SELFTEST OK` |
 | Fail-closed Tor-only policy layer | ✅ **51/51** assertions in CI **+ on-device** `WASABI_POLICY OK` |
-| Installable APK | ✅ **one universal APK** — `armeabi-v7a` + `arm64-v8a` + `x86_64`, debug-signed, launcher icon included |
+| Installable APK | ✅ **per-ABI APKs, 57–61 MB each** — `armeabi-v7a`, `arm64-v8a`, `x86_64`; debug-signed, launcher icon, minSdk 24 |
 | Permission surface | ✅ on device: `INTERNET`, `ACCESS_NETWORK_STATE` only |
 | Embedded Tor (`libtor.so`) | ✅ **built from torproject.org sources in CI, bootstraps on device, exit verified as Tor** |
 | Bitcoin node | ✅ **BYO Bitcoin Core over Tor** — proven against a real regtest node published as an onion service |
@@ -36,12 +36,16 @@ WASABI_SERVICE OK | tor running, exit verified as Tor (104.244.73.193)
 WASABI_POLICY OK  | gate open and transport created
 ```
 
-Get the APK: [v0.5.1-installable](https://github.com/Joshbond123/wasabi-android-port/releases/tag/v0.5.1-installable)
+Get the APK: [v0.5.2-smaller](https://github.com/Joshbond123/wasabi-android-port/releases/tag/v0.5.2-smaller)
 
-- **`WasabiAndroid-0.5.1-universal.apk`** — the only file; one APK with `armeabi-v7a`,
-  `arm64-v8a` and `x86_64`, minSdk 24, with the Wasabi launcher icon.
-- v0.5.0 was arm64-only and a 32-bit phone rejects it; that release is kept for the record and
-  marked superseded.
+- **`WasabiAndroid-0.5.2-armeabi-v7a.apk`** (58.9 MB) — 32-bit ARM phones, which is what rejected
+  the earlier arm64-only build.
+- `WasabiAndroid-0.5.2-arm64-v8a.apk` (57.6 MB) — 64-bit phones.
+- `WasabiAndroid-0.5.2-x86_64.apk` (60.8 MB) — emulators.
+
+One APK per ABI, each under 90 MB: the universal build was 176.8 MB because the managed assembly
+store (`libassembly-store.so`) is ~41 MB *per ABI* and was duplicated three times. No trimming or
+linking was used to get the size down — the engine is untouched.
 
 Both are debug-signed (v1 + v2 verified on the published bytes); never use them with real funds.
 The unsigned intermediates the build also emits were deleted from the release — Android rejects
