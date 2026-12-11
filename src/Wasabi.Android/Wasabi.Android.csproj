@@ -17,14 +17,16 @@
     <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
 
     <!--
-      Shipping only arm64-v8a is what made the v0.5.0 APK refuse to install on real phones:
-      .NET 9+ defaults RuntimeIdentifiers to android-arm64;android-x64, and a large share of
-      entry-level devices (Android Go, many Tecno/Infinix/itel models) run a 32-bit ARM userland.
-      One universal APK carrying all three ABIs installs on phones, tablets and emulators.
-      Cost: the APK is bigger. Benefit: it installs at all.
+      Three per-ABI APKs are published instead of one universal APK, because a universal APK that
+      carries armeabi-v7a + arm64-v8a + x86_64 is 176 MB: the managed assembly store alone is
+      ~41 MB per ABI. Per-ABI, each file is ~57 MB, which is what actually downloads and installs
+      on a phone with limited storage.
+
+      Do not let a plain `dotnet build` fall back to the .NET 9+ default of
+      android-arm64;android-x64 (that default is what shipped an arm64-only v0.5.0 APK that 32-bit
+      phones refused). Use scripts/build-apks.sh, or pass
+      -p:RuntimeIdentifier=android-arm|android-arm64|android-x64, as CI does.
     -->
-    <RuntimeIdentifiers>android-arm;android-arm64;android-x64</RuntimeIdentifiers>
-    <AndroidCreatePackagePerAbi>false</AndroidCreatePackagePerAbi>
     <OutputType>Exe</OutputType>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
@@ -32,8 +34,8 @@
 
     <ApplicationId>io.wasabiwallet.android</ApplicationId>
     <ApplicationTitle>Wasabi Wallet</ApplicationTitle>
-    <ApplicationVersion>6</ApplicationVersion>
-    <ApplicationDisplayVersion>0.5.1</ApplicationDisplayVersion>
+    <ApplicationVersion>7</ApplicationVersion>
+    <ApplicationDisplayVersion>0.5.2</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
 
     <!--

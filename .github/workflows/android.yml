@@ -150,49 +150,80 @@ jobs:
           ls -l src/Wasabi.Android/lib/*/
           file src/Wasabi.Android/lib/*/*.so
 
-      - name: Build the universal Debug APK
+      - name: Build the per-ABI Debug APKs
         run: |
           set -euo pipefail
-          # A single APK containing armeabi-v7a, arm64-v8a and x86_64. RuntimeIdentifiers in the
-          # csproj selects the ABIs; v0.5.0 shipped arm64 only and therefore refused to install on
-          # 32-bit phones with "app isn't compatible with your phone".
+          # One APK per ABI: armeabi-v7a (32-bit phones), arm64-v8a (64-bit phones), x86_64
+          # (emulators). A universal APK would be 176 MB because the managed assembly store is
+          # ~41 MB per ABI; per-ABI each file stays under 90 MB.
+          # v0.5.0 shipped arm64 only and therefore refused to install on 32-bit phones.
           # EmbedAssembliesIntoApk=true disables Android fast deployment: without it the APK
           # contains no managed assemblies (the IDE pushes them over adb), so a plain
           # `adb install` fails with "Failed to load System.Private.CoreLib.dll".
-          dotnet build src/Wasabi.Android/Wasabi.Android.csproj \
-            -c Debug \
-            -p:EmbedAssembliesIntoApk=true \
-            -p:AndroidFastDeploymentType=None \
-            -p:AndroidSdkDirectory="$ANDROID_HOME" \
-            -v minimal
+          for rid in android-arm android-arm64 android-x64; do
+            echo "::group::build $rid"
+            dotnet build src/Wasabi.Android/Wasabi.Android.csproj \
+              -c Debug \
+              -p:RuntimeIdentifier="$rid" \
+              -p:EmbedAssembliesIntoApk=true \
+              -p:AndroidFastDeploymentType=None \
+              -p:AndroidSdkDirectory="$ANDROID_HOME" \
+              -v minimal
+            echo "::endgroup::"
+          done
 
-      - name: Verify the APK really carries all three ABIs and the launcher icon
+      - name: Verify every APK (ABI, icon, signature, size budget)
         run: |
           set -euo pipefail
-          APK=$(find src/Wasabi.Android/bin -name '*-Signed.apk' | head -1)
-          echo "apk: $APK ($(stat -c%s "$APK") bytes)"
-          python3 - "$APK" <<'EOF'
-          import sys, zipfile, collections
-          names = zipfile.ZipFile(sys.argv[1]).namelist()
-          abis = collections.Counter(n.split('/')[1] for n in names if n.startswith('lib/'))
-          for abi in ('armeabi-v7a', 'arm64-v8a', 'x86_64'):
-              assert abis.get(abi), f'MISSING ABI {abi}: the APK will not install on those devices'
-              print(f'  {abi}: {abis[abi]} native libs')
-          assert 'lib/armeabi-v7a/libtor.so' in names, 'no 32-bit tor binary'
-          assert 'lib/arm64-v8a/libtor.so' in names, 'no 64-bit tor binary'
-          icons = [n for n in names if n.startswith('res/') and 'ic_launcher' in n]
-          assert icons, 'no launcher icon resources in the APK'
-          print(f'  launcher icon resources: {len(icons)}')
+          python3 - <<'EOF'
+          import glob, os, sys, zipfile
+
+          LIMIT = 90 * 1024 * 1024          # the size the release promises
+          expected = {"arm64-v8a": 1, "armeabi-v7a": 1, "x86_64": 1}
+          apks = sorted(glob.glob("src/Wasabi.Android/bin/Debug/net11.0-android/**/*-Signed.apk",
+                                  recursive=True))
+          if len(apks) != 3:
+              sys.exit(f"expected 3 per-ABI APKs, found {len(apks)}: {apks}")
+          seen = set()
+          for apk in apks:
+              size = os.path.getsize(apk)
+              names = zipfile.ZipFile(apk).namelist()
+              abis = {n.split("/")[1] for n in names if n.startswith("lib/")}
+              if len(abis) != 1:
+                  sys.exit(f"{apk}: expected exactly one ABI, found {sorted(abis)}")
+              abi = abis.pop()
+              if abi not in expected:
+                  sys.exit(f"{apk}: unexpected ABI {abi}")
+              if abi in seen:
+                  sys.exit(f"{apk}: duplicate ABI build {abi}")
+              seen.add(abi)
+              if f"lib/{abi}/libtor.so" not in names:
+                  sys.exit(f"{apk}: no Tor binary for {abi}")
+              if not [n for n in names if n.startswith("res/") and "ic_launcher" in n]:
+                  sys.exit(f"{apk}: no launcher icon resources")
+              if size > LIMIT:
+                  sys.exit(f"{apk}: {size} bytes exceeds the 90 MB budget")
+              print(f"  OK {abi:12s} {size/1e6:6.1f} MB  {os.path.basename(apk)}")
+          if set(expected) != seen:
+              sys.exit(f"missing ABIs: {set(expected) - seen}")
+          print("all three ABIs built, each with Tor, the icon, and under 90 MB")
           EOF
 
-      - name: Collect the APK
+      - name: Collect the APKs
         run: |
           set -euo pipefail
           mkdir -p out
-          APK=$(find src/Wasabi.Android/bin -name '*-Signed.apk' | head -1)
-          cp "$APK" out/WasabiAndroid-universal.apk
-          sha256sum out/WasabiAndroid-universal.apk
-          unzip -l out/WasabiAndroid-universal.apk | awk '/lib\//{print $4}' | cut -d/ -f2 | sort -u | sed 's/^/abi: /'
+          python3 - <<'EOF'
+          import glob, os, shutil, zipfile
+          for apk in sorted(glob.glob("src/Wasabi.Android/bin/Debug/net11.0-android/**/*-Signed.apk",
+                                      recursive=True)):
+              abi = {n.split("/")[1] for n in zipfile.ZipFile(apk).namelist() if n.startswith("lib/")}
+              abi = abi.pop()
+              dest = f"out/WasabiAndroid-0.5.2-{abi}.apk"
+              shutil.copyfile(apk, dest)
+              print(f"{os.path.getsize(dest)/1e6:6.1f} MB  {dest}")
+          EOF
+          sha256sum out/*.apk
 
       - uses: actions/upload-artifact@v4
         with:
@@ -231,7 +262,7 @@ jobs:
           # NOTE: this action executes each line in its own shell, so no variable may
           # cross a line boundary. Keep every command self-contained.
           script: |
-            adb install -r "$(ls apk/*.apk | head -1)"
+            adb install -r "$(ls apk/*x86_64*.apk | head -1)"
             adb shell pm list packages | grep io.wasabiwallet.android
             adb shell am start -n io.wasabiwallet.android/io.wasabiwallet.android.MainActivity
             for i in $(seq 1 70); do sleep 6; adb logcat -d -s "WasabiSelfTest:*" | grep -q "WASABI_POLICY" && break; done
