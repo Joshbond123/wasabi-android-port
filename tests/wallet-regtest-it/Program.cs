@@ -83,12 +83,37 @@ public static class Program
 		Directory.CreateDirectory(walletDir);
 		const string password = "correct horse battery staple";
 
+		// Offline wallet creation, recovery and re-opening do not require an RPC endpoint.
+		string offlineDir = Path.Combine(walletDir, "offline");
+		var offline = NodeWallet.Create(offlineDir, "offline", password, Network.RegTest, null);
+		string offlineMnemonic = offline.NewlyCreatedMnemonic!.ToString();
+		string offlineAddress = offline.GetReceiveAddress();
+		var offlineRecovery = NodeWallet.Recover(offlineDir, "restored", new Mnemonic(offlineMnemonic), password, Network.RegTest, null);
+		Check("offline recovery reproduces the first address", offlineRecovery.GetReceiveAddress() == offlineAddress);
+		var reopenedOffline = NodeWallet.Load(offline.WalletFilePath, password, Network.RegTest, null);
+		Check("offline wallet persists and reopens", reopenedOffline.Keys.MasterFingerprint == offline.Keys.MasterFingerprint);
+		bool offlineFailsClosed = false;
+		try { await reopenedOffline.RefreshAsync().ConfigureAwait(false); }
+		catch (InvalidOperationException) { offlineFailsClosed = true; }
+		Check("offline wallet refuses network refresh", offlineFailsClosed);
+
 		// ---- 1. Create ---------------------------------------------------------------------
 		NodeWallet wallet = NodeWallet.Create(walletDir, "itwallet", password, Network.RegTest, rpc);
 		Check("wallet file written and encrypted at rest", File.Exists(wallet.WalletFilePath));
 		Check("mnemonic returned exactly once at creation", wallet.NewlyCreatedMnemonic is not null);
 
 		string mnemonicText = wallet.NewlyCreatedMnemonic!.ToString();
+		byte[] originalWalletFile = File.ReadAllBytes(wallet.WalletFilePath);
+		bool refusedOverwrite = false;
+		try
+		{
+			_ = NodeWallet.Recover(walletDir, "itwallet", new Mnemonic(mnemonicText), password, Network.RegTest, rpc);
+		}
+		catch (InvalidOperationException)
+		{
+			refusedOverwrite = true;
+		}
+		Check("recovery refuses to overwrite an existing wallet", refusedOverwrite && originalWalletFile.SequenceEqual(File.ReadAllBytes(wallet.WalletFilePath)));
 		string fingerprint = wallet.Keys.MasterFingerprint.ToString();
 		string firstAddress = wallet.GetReceiveAddress();
 		Console.WriteLine($"fingerprint : {fingerprint}");

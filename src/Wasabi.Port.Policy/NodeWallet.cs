@@ -43,13 +43,15 @@ public sealed record WalletCoin(uint256 TxId, uint VOut, Money Amount, Script Sc
 /// </summary>
 public sealed class NodeWallet : IDisposable
 {
-	private readonly RPCClient _rpc;
+	private readonly RPCClient? _rpc;
+
+	private RPCClient RequireRpc() => _rpc ?? throw new InvalidOperationException("No Bitcoin network connection is configured. Wallet keys are available offline; balance and sending require a node.");
 	private readonly Network _network;
 	private readonly string _password;
 	private KeyManager _keys;
 	private bool _disposed;
 
-	private NodeWallet(KeyManager keys, RPCClient rpc, Network network, string password)
+	private NodeWallet(KeyManager keys, RPCClient? rpc, Network network, string password)
 	{
 		_keys = keys;
 		_rpc = rpc;
@@ -69,9 +71,8 @@ public sealed class NodeWallet : IDisposable
 	public string WalletName => _keys.WalletName;
 
 	/// <summary>Creates a fresh BIP84 wallet, encrypted with <paramref name="password"/>.</summary>
-	public static NodeWallet Create(string walletDirectory, string walletName, string password, Network network, RPCClient rpc)
+	public static NodeWallet Create(string walletDirectory, string walletName, string password, Network network, RPCClient? rpc)
 	{
-		ArgumentNullException.ThrowIfNull(rpc);
 		Directory.CreateDirectory(walletDirectory);
 		RestrictDirectory(walletDirectory);
 
@@ -86,14 +87,18 @@ public sealed class NodeWallet : IDisposable
 	}
 
 	/// <summary>Restores a wallet from an existing mnemonic; the fingerprint and addresses must match.</summary>
-	public static NodeWallet Recover(string walletDirectory, string walletName, Mnemonic mnemonic, string password, Network network, RPCClient rpc)
+	public static NodeWallet Recover(string walletDirectory, string walletName, Mnemonic mnemonic, string password, Network network, RPCClient? rpc)
 	{
 		ArgumentNullException.ThrowIfNull(mnemonic);
-		ArgumentNullException.ThrowIfNull(rpc);
 		Directory.CreateDirectory(walletDirectory);
 		RestrictDirectory(walletDirectory);
 
 		string path = Path.Combine(walletDirectory, walletName + ".json");
+		if (File.Exists(path))
+		{
+			throw new InvalidOperationException($"A wallet named '{walletName}' already exists. Choose a different name.");
+		}
+
 		KeyManager keys = KeyManager.Recover(
 			mnemonic,
 			password,
@@ -105,9 +110,8 @@ public sealed class NodeWallet : IDisposable
 	}
 
 	/// <summary>Opens an existing encrypted wallet file.</summary>
-	public static NodeWallet Load(string walletFilePath, string password, Network network, RPCClient rpc)
+	public static NodeWallet Load(string walletFilePath, string password, Network network, RPCClient? rpc)
 	{
-		ArgumentNullException.ThrowIfNull(rpc);
 		if (!File.Exists(walletFilePath))
 		{
 			throw new FileNotFoundException("No wallet file at that path.", walletFilePath);
@@ -164,7 +168,7 @@ public sealed class NodeWallet : IDisposable
 		var coins = new List<WalletCoin>();
 		foreach (string[] chunk in descriptors.Chunk(40))
 		{
-			RPCResponse response = await _rpc
+			RPCResponse response = await RequireRpc()
 				.SendCommandAsync("scantxoutset", cancellationToken, "start", chunk)
 				.ConfigureAwait(false);
 
@@ -198,7 +202,7 @@ public sealed class NodeWallet : IDisposable
 
 	private async Task<WalletSnapshot> ReadNodeAsync(CancellationToken cancellationToken)
 	{
-		RPCResponse info = await _rpc.SendCommandAsync("getblockchaininfo", cancellationToken).ConfigureAwait(false);
+		RPCResponse info = await RequireRpc().SendCommandAsync("getblockchaininfo", cancellationToken).ConfigureAwait(false);
 		long height = info.Result?.Value<long>("blocks") ?? -1;
 		string chain = info.Result?.Value<string>("chain") ?? "unknown";
 		return new WalletSnapshot(Money.Zero, 0, height, chain, $"node at height {height} on {chain}");
@@ -259,7 +263,7 @@ public sealed class NodeWallet : IDisposable
 	{
 		ArgumentNullException.ThrowIfNull(tx);
 
-		RPCResponse response = await _rpc
+		RPCResponse response = await RequireRpc()
 			.SendCommandAsync("sendrawtransaction", cancellationToken, tx.ToHex())
 			.ConfigureAwait(false);
 
@@ -295,7 +299,7 @@ public sealed class NodeWallet : IDisposable
 		{
 			try
 			{
-				RPCResponse raw = await _rpc
+				RPCResponse raw = await RequireRpc()
 					.SendCommandAsync("getrawtransaction", cancellationToken, txId.ToString(), 1)
 					.ConfigureAwait(false);
 

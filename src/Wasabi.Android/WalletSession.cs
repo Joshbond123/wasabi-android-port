@@ -70,21 +70,21 @@ public sealed class WalletSession
 	public NodeWallet CreateWallet(string name, string password, NodeSettings settings)
 	{
 		Direct_EnsureNotOpen();
-		Wallet = NodeWallet.Create(WalletDirectory, name, password, SelectedNetwork, OpenRpc(settings));
+		Wallet = NodeWallet.Create(WalletDirectory, name, password, SelectedNetwork, settings.IsConfigured ? OpenRpc(settings) : null);
 		return Wallet;
 	}
 
 	public NodeWallet RecoverWallet(string name, Mnemonic mnemonic, string password, NodeSettings settings)
 	{
 		Direct_EnsureNotOpen();
-		Wallet = NodeWallet.Recover(WalletDirectory, name, mnemonic, password, SelectedNetwork, OpenRpc(settings));
+		Wallet = NodeWallet.Recover(WalletDirectory, name, mnemonic, password, SelectedNetwork, settings.IsConfigured ? OpenRpc(settings) : null);
 		return Wallet;
 	}
 
 	public NodeWallet OpenWallet(string name, string password, NodeSettings settings)
 	{
 		string path = Path.Combine(WalletDirectory, name + ".json");
-		Wallet = NodeWallet.Load(path, password, SelectedNetwork, OpenRpc(settings));
+		Wallet = NodeWallet.Load(path, password, SelectedNetwork, settings.IsConfigured ? OpenRpc(settings) : null);
 		return Wallet;
 	}
 

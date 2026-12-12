@@ -264,7 +264,7 @@ jobs:
           script: |
             adb install -r "$(ls apk/*x86_64*.apk | head -1)"
             adb shell pm list packages | grep io.wasabiwallet.android
-            adb shell am start -n io.wasabiwallet.android/io.wasabiwallet.android.MainActivity
+            adb shell am start -n io.wasabiwallet.android/io.wasabiwallet.android.MainActivity --ez io.wasabiwallet.android.RUN_SELFTEST true
             for i in $(seq 1 70); do sleep 6; adb logcat -d -s "WasabiSelfTest:*" | grep -q "WASABI_POLICY" && break; done
             adb logcat -d -s "WasabiSelfTest:*" > selftest.log || true
             adb logcat -d > full-logcat.txt || true

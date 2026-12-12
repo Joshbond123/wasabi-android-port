@@ -6,6 +6,7 @@ using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using Android.Util;
+using Android.Views;
 using Android.Widget;
 using Wasabi.Port.Policy;
 
@@ -32,6 +33,7 @@ public sealed class MainActivity : Activity
 	protected override void OnCreate(Bundle? savedInstanceState)
 	{
 		base.OnCreate(savedInstanceState);
+		Window?.SetFlags(WindowManagerFlags.Secure, WindowManagerFlags.Secure);
 
 		// Android 13+ needs an explicit grant before a foreground service may post its notification.
 		if (Build.VERSION.SdkInt >= BuildVersionCodes.Tiramisu)
@@ -47,7 +49,11 @@ public sealed class MainActivity : Activity
 		StartTorService();
 		Navigate(WalletScreen.Welcome);
 
-		_ = Task.Run(RunSelfTestsAsync);
+		// Self-tests create temporary UI and exercise network probes; do not run them on normal launches.
+		if (Intent?.GetBooleanExtra("io.wasabiwallet.android.RUN_SELFTEST", false) == true)
+		{
+			_ = Task.Run(RunSelfTestsAsync);
+		}
 	}
 
 	private void StartTorService()
@@ -114,21 +120,19 @@ public sealed class MainActivity : Activity
 		Log.Info(LogTag, EngineSelfTest.ToMarker(wallet));
 
 		// 2. All 17 screens must build without throwing, with real state behind them.
-		int built = 0;
-		string? firstFailure = null;
-		foreach (WalletScreen screen in Enum.GetValues<WalletScreen>())
+		var screenTest = new TaskCompletionSource<(int Built, string? Failure)>();
+		RunOnUiThread(() =>
 		{
-			try
+			int built = 0;
+			string? firstFailure = null;
+			foreach (WalletScreen screen in Enum.GetValues<WalletScreen>())
 			{
-				_ = _screens.Build(screen);
-				built++;
+				try { _ = _screens.Build(screen); built++; }
+				catch (Exception ex) { firstFailure ??= $"{screen}: {ex.GetType().Name}: {ex.Message}"; }
 			}
-			catch (Exception ex)
-			{
-				firstFailure ??= $"{screen}: {ex.GetType().Name}: {ex.Message}";
-			}
-		}
-
+			screenTest.TrySetResult((built, firstFailure));
+		});
+		(int built, string? firstFailure) = await screenTest.Task.ConfigureAwait(false);
 		Log.Info(LogTag, firstFailure is null && built == 17
 			? "WASABI_SCREENS OK | all 17 screens rendered from live state"
 			: $"WASABI_SCREENS FAIL | {built}/17 built, first failure: {firstFailure}");
