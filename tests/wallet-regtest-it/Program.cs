@@ -87,6 +87,12 @@ public static class Program
 		string offlineDir = Path.Combine(walletDir, "offline");
 		var offline = NodeWallet.Create(offlineDir, "offline", password, Network.RegTest, null);
 		string offlineMnemonic = offline.NewlyCreatedMnemonic!.ToString();
+		offline.ForgetNewlyCreatedMnemonic();
+		Check("backup confirmation drops the displayed mnemonic", offline.NewlyCreatedMnemonic is null);
+		bool traversalRejected = false;
+		try { _ = NodeWallet.WalletPath(offlineDir, "../other"); }
+		catch (ArgumentException) { traversalRejected = true; }
+		Check("wallet names cannot escape the wallet directory", traversalRejected);
 		string offlineAddress = offline.GetReceiveAddress();
 		var offlineRecovery = NodeWallet.Recover(offlineDir, "restored", new Mnemonic(offlineMnemonic), password, Network.RegTest, null);
 		Check("offline recovery reproduces the first address", offlineRecovery.GetReceiveAddress() == offlineAddress);

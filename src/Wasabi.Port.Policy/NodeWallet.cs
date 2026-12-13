@@ -70,13 +70,27 @@ public sealed class NodeWallet : IDisposable
 
 	public string WalletName => _keys.WalletName;
 
+	/// <summary>Drop the one-time display reference after the user confirms their backup.</summary>
+	public void ForgetNewlyCreatedMnemonic() => NewlyCreatedMnemonic = null;
+
+	/// <summary>Restrict wallet names to a single portable filename under the wallet directory.</summary>
+	public static string WalletPath(string directory, string name)
+	{
+		if (string.IsNullOrWhiteSpace(name) || name.Length > 80 || name is "." or ".." ||
+			name.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_')))
+		{
+			throw new ArgumentException("Use 1–80 letters, numbers, hyphens or underscores for the wallet name.", nameof(name));
+		}
+		return Path.Combine(directory, name + ".json");
+	}
+
 	/// <summary>Creates a fresh BIP84 wallet, encrypted with <paramref name="password"/>.</summary>
 	public static NodeWallet Create(string walletDirectory, string walletName, string password, Network network, RPCClient? rpc)
 	{
 		Directory.CreateDirectory(walletDirectory);
 		RestrictDirectory(walletDirectory);
 
-		string path = Path.Combine(walletDirectory, walletName + ".json");
+		string path = WalletPath(walletDirectory, walletName);
 		if (File.Exists(path))
 		{
 			throw new InvalidOperationException($"A wallet named '{walletName}' already exists.");
@@ -93,7 +107,7 @@ public sealed class NodeWallet : IDisposable
 		Directory.CreateDirectory(walletDirectory);
 		RestrictDirectory(walletDirectory);
 
-		string path = Path.Combine(walletDirectory, walletName + ".json");
+		string path = WalletPath(walletDirectory, walletName);
 		if (File.Exists(path))
 		{
 			throw new InvalidOperationException($"A wallet named '{walletName}' already exists. Choose a different name.");
@@ -106,7 +120,7 @@ public sealed class NodeWallet : IDisposable
 			KeyManager.GetAccountKeyPath(network, ScriptPubKeyType.Segwit),
 			filePath: path);
 
-		return new NodeWallet(keys, rpc, network, password) { NewlyCreatedMnemonic = mnemonic };
+		return new NodeWallet(keys, rpc, network, password);
 	}
 
 	/// <summary>Opens an existing encrypted wallet file.</summary>
@@ -335,5 +349,9 @@ public sealed class NodeWallet : IDisposable
 		}
 	}
 
-	public void Dispose() => _disposed = true;
+	public void Dispose()
+	{
+		NewlyCreatedMnemonic = null;
+		_disposed = true;
+	}
 }

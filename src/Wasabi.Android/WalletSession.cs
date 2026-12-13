@@ -83,9 +83,19 @@ public sealed class WalletSession
 
 	public NodeWallet OpenWallet(string name, string password, NodeSettings settings)
 	{
-		string path = Path.Combine(WalletDirectory, name + ".json");
+		Direct_EnsureNotOpen();
+		string path = NodeWallet.WalletPath(WalletDirectory, name);
 		Wallet = NodeWallet.Load(path, password, SelectedNetwork, settings.IsConfigured ? OpenRpc(settings) : null);
 		return Wallet;
+	}
+
+	/// <summary>Locks this session without deleting its encrypted wallet file.</summary>
+	public void CloseWallet()
+	{
+		Wallet?.Dispose();
+		Wallet = null;
+		LastSnapshot = null;
+		Rpc = null;
 	}
 
 	public async Task<WalletSnapshot> RefreshAsync(CancellationToken cancellationToken = default)
