@@ -22,7 +22,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\external\WalletWasabi\WalletWasabi\WalletWasabi.csproj" />
     <PackageReference Include="Nethereum.Web3" Version="7.1.0" />
-    <PackageReference Include="Nethereum.ECDSA" Version="7.1.0" />
   </ItemGroup>
 
 </Project>
