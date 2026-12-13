@@ -35,7 +35,19 @@ public sealed class TorForegroundService : Service
 	/// <summary>The running instance, so the UI can read the live gate instead of guessing.</summary>
 	public static TorForegroundService? Instance { get; private set; }
 
-	public static TorSupervisor? SharedTor => Instance?._supervisor;
+	private static readonly object SupervisorLock = new();
+	private static TorSupervisor? _sharedSupervisor;
+
+	public static TorSupervisor? SharedTor => _sharedSupervisor;
+
+	/// <summary>The activity and service must observe the same Tor process and gate.</summary>
+	public static TorSupervisor GetOrCreateSupervisor(Context context)
+	{
+		lock (SupervisorLock)
+		{
+			return _sharedSupervisor ??= new TorSupervisor(context.ApplicationContext ?? context);
+		}
+	}
 
 	private TorSupervisor? _supervisor;
 	private CancellationTokenSource? _cts;
@@ -63,7 +75,7 @@ public sealed class TorForegroundService : Service
 
 		if (_supervisor is null)
 		{
-			_supervisor = new TorSupervisor(this);
+			_supervisor = GetOrCreateSupervisor(this);
 			_supervisor.Bridges = BridgeSettingsStore.Load(this);
 			_supervisor.Gate.StateChanged += OnGateStateChanged;
 			_cts = new CancellationTokenSource();
@@ -105,6 +117,7 @@ public sealed class TorForegroundService : Service
 		if (_supervisor is not null)
 		{
 			_supervisor.Gate.StateChanged -= OnGateStateChanged;
+			_supervisor.Stop();
 		}
 	}
 

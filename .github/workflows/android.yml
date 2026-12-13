@@ -276,6 +276,7 @@ jobs:
             echo "-------------------------------------"
             grep -q "WASABI_SELFTEST OK" selftest.log
             grep -q "WASABI_TOR OK" selftest.log
+            grep -q "WASABI_SHARED_TOR OK" selftest.log
             grep -q "WASABI_PT OK" selftest.log
             grep -q "WASABI_POLICY OK" selftest.log
             adb shell dumpsys package io.wasabiwallet.android | grep -E "versionName|INTERNET|ACCESS_NETWORK_STATE"

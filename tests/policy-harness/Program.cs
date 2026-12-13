@@ -224,6 +224,17 @@ public static class Program
 		Check("SOCKS5 factory builds a client when Tor is connected",
 			!Throws<ClearnetBlockedException>(() => Socks5HttpClientFactory.Create(TorMode.Enabled, Socks(), goodGate).CreateClient("x")));
 
+		var closingGate = new TorGate(_ => Task.FromResult(true));
+		await closingGate.TryOpenAsync(CancellationToken.None);
+		using (HttpClient heldClient = new Socks5HttpClientFactory(closingGate, Socks()).CreateClient("held"))
+		{
+			closingGate.MarkUnavailable("test: Tor disconnected");
+			bool refused = false;
+			try { await heldClient.GetAsync("https://example.invalid/"); }
+			catch (ClearnetBlockedException) { refused = true; }
+			Check("an existing client refuses requests after Tor gate closes", refused);
+		}
+
 		Section("K. Bitcoin Core RPC over Tor — BYO node, no direct path");
 
 		// Policy: upstream only Tor-ifies .onion hosts; on mobile every host must be forced.

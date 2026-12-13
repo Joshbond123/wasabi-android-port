@@ -41,7 +41,7 @@ public sealed class MainActivity : Activity
 			RequestPermissions(["android.permission.POST_NOTIFICATIONS"], 1001);
 		}
 
-		_tor = TorForegroundService.SharedTor ?? new TorSupervisor(this);
+		_tor = TorForegroundService.GetOrCreateSupervisor(this);
 		_session = new WalletSession(_tor, this);
 		_screens = new ScreenHost(this, _session, Navigate, message => Log.Info(LogTag, message));
 
@@ -143,12 +143,20 @@ public sealed class MainActivity : Activity
 			? $"WASABI_PT OK | {transport.Detail} | bridges: {_tor.Bridges.Describe()}"
 			: $"WASABI_PT SKIP | {transport.Detail}");
 
-		TorStartResult tor = await _tor.StartAsync(new CancellationTokenSource(TimeSpan.FromMinutes(6)).Token)
-			.ConfigureAwait(false);
-
-		Log.Info(LogTag, tor.Ok
-			? $"WASABI_TOR OK | SOCKS5 up and exit verified as Tor ({tor.ExitIp}) [{_tor.Bridges.Describe()}]"
-			: $"WASABI_TOR FAIL | {tor.Detail}");
+		// The service owns the one Tor start. Starting a second daemon here competes for
+		// the same SOCKS port and data directory; observe the service's gate instead.
+		DateTime deadline = DateTime.UtcNow.AddMinutes(6);
+		while (_tor.Gate.State != TorGateState.Connected && DateTime.UtcNow < deadline)
+		{
+			await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+		}
+		bool sharedTor = ReferenceEquals(_tor, TorForegroundService.SharedTor);
+		Log.Info(LogTag, sharedTor
+			? "WASABI_SHARED_TOR OK | activity and foreground service use one supervisor"
+			: "WASABI_SHARED_TOR FAIL | activity and service have different supervisors");
+		Log.Info(LogTag, _tor.Gate.State == TorGateState.Connected
+			? "WASABI_TOR OK | service Tor gate connected after verified exit"
+			: $"WASABI_TOR FAIL | {_tor.Gate.LastError ?? "connection timed out"}");
 
 		// 4. Node: prove the wallet refuses to build an RPC client while Tor is down, and report
 		//    honestly when no node is configured (there is no default node, by design).

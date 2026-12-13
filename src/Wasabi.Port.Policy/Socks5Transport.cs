@@ -185,6 +185,7 @@ public sealed class Socks5HttpClientFactory : IHttpClientFactory
 			PooledConnectionIdleTimeout = TimeSpan.FromSeconds(40),
 			ConnectCallback = async (context, cancellationToken) =>
 			{
+				_gate.EnsureTrafficAllowed();
 				string host = context.DnsEndPoint.Host;
 				int port = context.DnsEndPoint.Port;
 				Socket socket = await Socks5Transport.ConnectAsync(_proxyUri, host, port, cancellationToken).ConfigureAwait(false);
@@ -192,7 +193,16 @@ public sealed class Socks5HttpClientFactory : IHttpClientFactory
 			},
 		};
 
-		return new HttpClient(handler, disposeHandler: true);
+		return new HttpClient(new GateHandler(_gate) { InnerHandler = handler }, disposeHandler: true);
+	}
+
+	private sealed class GateHandler(TorGate gate) : DelegatingHandler
+	{
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+		{
+			gate.EnsureTrafficAllowed();
+			return base.SendAsync(request, cancellationToken);
+		}
 	}
 
 	/// <summary>Android replacement for <c>Global.BuildHttpClientFactory()</c>, fail-closed.</summary>
