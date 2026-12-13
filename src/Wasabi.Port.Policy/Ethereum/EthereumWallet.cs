@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Nethereum.Accounts;
 using Nethereum.Accounts.Bip32;
+using Nethereum.ECDSA;
 using Nethereum.Hex.HexTypes;
 using Nethereum.RPC.Eth.DTOs;
 using Nethereum.Web3;
@@ -34,7 +35,7 @@ namespace Wasabi.Port.Policy.Ethereum
 
     public sealed class EthereumRpcClient : IDisposable
     {
-        internal readonly Web3 Web3 => _web3;
+        internal Web3 Web3 => _web3;
         private readonly Web3 _web3;
         private readonly TorGate _gate;
         private readonly Uri _rpcUri;
