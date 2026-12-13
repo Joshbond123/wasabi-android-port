@@ -26,9 +26,11 @@ public static class Program
 	private static int _failed;
 	private static readonly List<string> _failures = new();
 
-	public static async Task<int> Main()
-	{
-		Console.WriteLine("=== Wasabi Android port — fail-closed policy verification ===");
+    public static async Task<int> Main()
+    {
+        try
+        {
+            Console.WriteLine("=== Wasabi Android port — fail-closed policy verification ===");
 		Console.WriteLine($"Engine assembly : {typeof(Wallet).Assembly.GetName().Name} v{typeof(Wallet).Assembly.GetName().Version}");
 		Console.WriteLine($"Location        : {typeof(Wallet).Assembly.Location}");
 		Console.WriteLine($"Runtime         : {Environment.Version} / {System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier}");
@@ -433,9 +435,17 @@ public static class Program
 			return 1;
 		}
 
-		Console.WriteLine("All fail-closed policy assertions passed against the genuine WalletWasabi engine.");
-		return 0;
-	}
+    Console.WriteLine("All fail-closed policy assertions passed against the genuine WalletWasabi engine.");
+    return 0;
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"UNHANDLED EXCEPTION: {ex}");
+        Console.WriteLine($"STACK TRACE: {ex.StackTrace}");
+        Console.WriteLine($"INNER EXCEPTION: {ex.InnerException}");
+        return 2;
+    }
+}
 
 	private static Uri Socks() => new("socks5://127.0.0.1:37150");
 
