@@ -2,7 +2,7 @@ name: android
 
 on:
   push:
-    branches: [main]
+    branches: [main, work/offline-wallet-safety-20261210]
   workflow_dispatch:
 
 permissions:
