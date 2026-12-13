@@ -357,12 +357,12 @@ namespace Wasabi.Port.Policy.Ethereum
         private async Task<T> RpcCallAsync<T>(string method, object[] parameters, CancellationToken ct = default)
         {
             _gate.EnsureTrafficAllowed();
-            var req = new
+            var req = new Dictionary<string, object>
             {
-                jsonrpc = "2.0",
-                id = 1L,
-                method,
-                params = parameters
+                ["jsonrpc"] = "2.0",
+                ["id"] = 1L,
+                ["method"] = method,
+                ["params"] = parameters
             };
             string body = System.Text.Json.JsonSerializer.Serialize(req);
             using var msg = new HttpRequestMessage(HttpMethod.Post, _rpcUri) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
