@@ -414,8 +414,8 @@ namespace Wasabi.Port.Policy.Ethereum
 
         public void Dispose() { if (_disposed) return; _disposed = true; _http?.Dispose(); }
 
-        private sealed class BalanceResult { public Balance[]? Balances { get; set; } }
-        private sealed class Balance { public string? Address { get; set; } public ulong? Balance { get; set; } public ulong? UnlockedBalance { get; set; } }
+        private sealed class BalanceResult { public MoneroBalance[]? Balances { get; set; } }
+        private sealed class MoneroBalance { public string? Address { get; set; } public ulong? Balance { get; set; } public ulong? UnlockedBalance { get; set; } }
         private sealed class HeightResult { public ulong Height { get; set; } }
         private sealed class SubmitResult { public string? TxHash { get; set; } }
         private sealed class AddressResult { public string Address { get; set; } = null!; public string AddressStatus { get; set; } = null!; }
