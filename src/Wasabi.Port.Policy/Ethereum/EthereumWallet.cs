@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
 using System.Numerics;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Nethereum.Accounts;
@@ -58,39 +59,18 @@ namespace Wasabi.Port.Policy.Ethereum
                 throw new ArgumentException("RPC URI must be http(s).", nameof(rpcUri));
             _networkName = networkName ?? throw new ArgumentNullException(nameof(networkName));
             _gate.EnsureTrafficAllowed();
-            _web3 = new Web3(CreateTorGatedClient(gate), rpcUri.ToString());
+            _web3 = new Web3(CreateTorGatedClient(gate, rpcUri.ToString()), rpcUri.ToString());
         }
 
-        private static IClient CreateTorGatedClient(TorGate gate)
+        private static IClient CreateTorGatedClient(TorGate gate, string rpcUri)
         {
             var factory = FailClosedHttpClientFactory.Create(TorMode.Enabled, new Uri("socks5://127.0.0.1:37150"), gate);
             var httpClient = factory.CreateClient("ethereum-rpc");
-            return new TorGatedRpcClient(httpClient);
-        }
-
-        private sealed class TorGatedRpcClient : IClient
-        {
-            private readonly HttpClient _httpClient;
-            public TorGatedRpcClient(HttpClient httpClient) => _httpClient = httpClient;
-
-            public async Task<T> SendRequestAsync<T>(string method, object[] parameters, CancellationToken ct = default)
-            {
-                var request = new { jsonrpc = "2.0", method, parameters, id = 1L };
-                var json = System.Text.Json.JsonSerializer.Serialize(request);
-                using var msg = new HttpRequestMessage(HttpMethod.Post, "") { Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json") };
-                using var resp = await _httpClient.SendAsync(msg, ct).ConfigureAwait(false);
-                resp.EnsureSuccessStatusCode();
-                var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                return System.Text.Json.JsonSerializer.Deserialize<T>(body)!;
-            }
-
-            public Task<T> SendRequestAsync<T>(string method, object[] parameters)
-            {
-                return SendRequestAsync<T>(method, parameters, CancellationToken.None);
-            }
-
-            public void AddDefaultHeader(string key, string value) { }
-            public void SetDefaultTimeout(TimeSpan timeout) { }
+            httpClient.BaseAddress = new Uri(rpcUri);
+            var rpcClient = new RpcClient(new Uri(rpcUri));
+            var field = typeof(RpcClient).GetField("_client", BindingFlags.NonPublic | BindingFlags.Instance);
+            field.SetValue(rpcClient, httpClient);
+            return rpcClient;
         }
 
         public async Task<ulong> GetBalanceWeiAsync(string address, CancellationToken ct = default)
