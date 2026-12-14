@@ -59,18 +59,20 @@ namespace Wasabi.Port.Policy.Ethereum
                 throw new ArgumentException("RPC URI must be http(s).", nameof(rpcUri));
             _networkName = networkName ?? throw new ArgumentNullException(nameof(networkName));
             _gate.EnsureTrafficAllowed();
-            _web3 = new Web3(CreateTorGatedClient(gate, rpcUri.ToString()), rpcUri.ToString());
+            _web3 = new Web3(rpcUri.ToString());
+            InjectTorGatedClient(_web3, gate, rpcUri.ToString());
         }
 
-        private static IClient CreateTorGatedClient(TorGate gate, string rpcUri)
+        private static void InjectTorGatedClient(Web3 web3, TorGate gate, string rpcUri)
         {
             var factory = FailClosedHttpClientFactory.Create(TorMode.Enabled, new Uri("socks5://127.0.0.1:37150"), gate);
             var httpClient = factory.CreateClient("ethereum-rpc");
             httpClient.BaseAddress = new Uri(rpcUri);
             var rpcClient = new RpcClient(new Uri(rpcUri));
-            var field = typeof(RpcClient).GetField("_client", BindingFlags.NonPublic | BindingFlags.Instance);
-            field.SetValue(rpcClient, httpClient);
-            return rpcClient;
+            var rpcField = typeof(RpcClient).GetField("_client", BindingFlags.NonPublic | BindingFlags.Instance);
+            rpcField.SetValue(rpcClient, httpClient);
+            var backingField = typeof(Web3).GetField("<Client>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance);
+            backingField.SetValue(web3, rpcClient);
         }
 
         public async Task<ulong> GetBalanceWeiAsync(string address, CancellationToken ct = default)
@@ -102,7 +104,7 @@ namespace Wasabi.Port.Policy.Ethereum
         {
             _gate.EnsureTrafficAllowed();
             var callInput = new CallInput { To = to, Value = new HexBigInteger(valueWei) };
-            return (ulong)(await _web3.Eth.Transactions.EstimateGas.SendRequestAsync(callInput, ct).ConfigureAwait(false)).Value;
+            return (ulong)(await _web3.Eth.Transactions.EstimateGas.SendRequestAsync(callInput).ConfigureAwait(false)).Value;
         }
 
         public async Task<string> SendRawTransactionAsync(string signedTx, CancellationToken ct = default)
@@ -196,11 +198,9 @@ namespace Wasabi.Port.Policy.Ethereum
 
         public async Task<string> SignTransactionAsync(string to, ulong valueWei, ulong gasPriceWei, ulong gasLimit, ulong nonce, CancellationToken ct = default)
         {
-            BigInteger chainId = (BigInteger)(await _rpc.GetChainIdAsync(ct).ConfigureAwait(false));
             EthECKey key = _isHD ? GetKey(0) : GetImportedKey();
-            var tx = new LegacyTransactionChainId(nonce, gasPriceWei, gasLimit, to.HexToByteArray(), valueWei, Array.Empty<byte>(), chainId);
             var signer = new LegacyTransactionSigner();
-            return signer.SignTransaction(key.GetPrivateKeyAsBytes(), tx);
+            return signer.SignTransaction(key.GetPrivateKeyAsBytes(), to, valueWei, nonce, gasPriceWei, gasLimit, string.Empty);
         }
 
         public async Task<string> SendEthAsync(string to, ulong valueWei, ulong gasPriceWei, ulong gasLimit, CancellationToken ct = default)
@@ -768,10 +768,8 @@ namespace Wasabi.Port.Policy.Ethereum
             var contract = _rpc.Web3.Eth.GetContract(abi, _contractAddress);
             string data = contract.GetFunction("transfer").GetData(new object[] { to, amountAtomic });
             EthECKey key = EthereumKeys.ParsePrivateKey(fromPrivateKeyHex);
-            BigInteger chainId = (BigInteger)(await _rpc.GetChainIdAsync(ct).ConfigureAwait(false));
-            var tx = new LegacyTransactionChainId(nonce, gasPriceWei, gasLimit, _contractAddress.HexToByteArray(), 0, data.HexToByteArray(), chainId);
             var signer = new LegacyTransactionSigner();
-            string signed = signer.SignTransaction(key.GetPrivateKeyAsBytes(), tx);
+            string signed = signer.SignTransaction(key.GetPrivateKeyAsBytes(), _contractAddress, 0, nonce, gasPriceWei, gasLimit, data);
             return await _rpc.SendRawTransactionAsync(signed, ct).ConfigureAwait(false);
         }
     }
