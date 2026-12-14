@@ -8,11 +8,12 @@ using Nethereum.Accounts;
 using Nethereum.Accounts.Bip32;
 using Nethereum.Signer;
 
+using Nethereum.Hex.HexConvertors.Extensions;
 using Nethereum.Hex.HexTypes;
 using Nethereum.RPC.Eth.DTOs;
 using Nethereum.Web3;
-using Nethereum.Web3.Accounts;
 using WalletWasabi.Helpers;
+using WalletWasabi.Models;
 
 namespace Wasabi.Port.Policy.Ethereum
 {
@@ -67,19 +68,19 @@ namespace Wasabi.Port.Policy.Ethereum
         public async Task<ulong> GetBalanceWeiAsync(string address, CancellationToken ct = default)
         {
             _gate.EnsureTrafficAllowed();
-            return (await _web3.Eth.GetBalance.SendRequestAsync(address, ct).ConfigureAwait(false)).Value;
+            return (ulong)(await _web3.Eth.GetBalance.SendRequestAsync(address, ct).ConfigureAwait(false)).Value;
         }
 
         public async Task<ulong> GetNonceAsync(string address, CancellationToken ct = default)
         {
             _gate.EnsureTrafficAllowed();
-            return (await _web3.Eth.GetTransactionCount.SendRequestAsync(address, ct).ConfigureAwait(false)).Value;
+            return (ulong)(await _web3.Eth.Transactions.GetTransactionCount.SendRequestAsync(address, ct).ConfigureAwait(false)).Value;
         }
 
         public async Task<ulong> GetBlockNumberAsync(CancellationToken ct = default)
         {
             _gate.EnsureTrafficAllowed();
-            return (await _web3.Eth.GetBlockNumber.SendRequestAsync(ct).ConfigureAwait(false)).Value;
+            return (ulong)(await _web3.Eth.Blocks.GetBlockNumber.SendRequestAsync(ct).ConfigureAwait(false)).Value;
         }
 
         public async Task<ulong> GetChainIdAsync(CancellationToken ct = default)
@@ -92,13 +93,14 @@ namespace Wasabi.Port.Policy.Ethereum
         public async Task<ulong> EstimateGasAsync(string from, string to, ulong valueWei, CancellationToken ct = default)
         {
             _gate.EnsureTrafficAllowed();
-            return (await _web3.Eth.EstimateGas.SendRequestAsync(new GasEstimateRequest(to, valueWei), ct).ConfigureAwait(false)).Value;
+            var callInput = new CallInput { To = to, Value = new HexBigInteger(valueWei) };
+            return (ulong)(await _web3.Eth.Transactions.EstimateGas.SendRequestAsync(callInput, ct).ConfigureAwait(false)).Value;
         }
 
         public async Task<string> SendRawTransactionAsync(string signedTx, CancellationToken ct = default)
         {
             _gate.EnsureTrafficAllowed();
-            return await _web3.Eth.SendRawTransaction.SendRequestAsync(signedTx, ct).ConfigureAwait(false);
+            return await _web3.Eth.Transactions.SendRawTransaction.SendRequestAsync(signedTx, ct).ConfigureAwait(false);
         }
 
         public async Task<string?> GetTransactionReceiptAsync(string txHash, CancellationToken ct = default)
@@ -106,14 +108,14 @@ namespace Wasabi.Port.Policy.Ethereum
             _gate.EnsureTrafficAllowed();
             try
             {
-                var receipt = await _web3.Eth.GetTransactionReceipt.SendRequestAsync(txHash, ct).ConfigureAwait(false);
+                var receipt = await _web3.Eth.Transactions.GetTransactionReceipt.SendRequestAsync(txHash, ct).ConfigureAwait(false);
                 return receipt?.TransactionHash;
             }
             catch (Exception ex) when (ex.Message.Contains("Invalid") || ex.Message.Contains("not found"))
             { return null; }
         }
 
-        public void Dispose() { if (_disposed) return; _disposed = true; _web3?.Dispose(); }
+        public void Dispose() { if (_disposed) return; _disposed = true; }
     }
 
     public sealed class EthereumWallet : IDisposable
@@ -145,7 +147,7 @@ namespace Wasabi.Port.Policy.Ethereum
             _walletDir = walletDir; Name = name; _rpc = rpc; _isHD = false;
             Address = importedKey.GetPublicAddress();
             Directory.CreateDirectory(walletDir);
-            WriteFiles(name, Address, false, importedKey.PrivateKey.ToHex());
+            WriteFiles(name, Address, false, importedKey.GetPrivateKey());
         }
 
         private void WriteFiles(string name, string address, bool isHD, string keyMaterial)
@@ -186,10 +188,20 @@ namespace Wasabi.Port.Policy.Ethereum
 
         public async Task<string> SignTransactionAsync(string to, ulong valueWei, ulong gasPriceWei, ulong gasLimit, ulong nonce, CancellationToken ct = default)
         {
-            ulong chainId = await _rpc.GetChainIdAsync(ct).ConfigureAwait(false);
+            BigInteger chainId = (BigInteger)(await _rpc.GetChainIdAsync(ct).ConfigureAwait(false));
             EthECKey key = _isHD ? GetKey(0) : GetImportedKey();
-            var account = new Account(key.PrivateKey.ToHex(), key.GetPublicAddress());
-            return account.SignTransaction(chainId, nonce, gasPriceWei, gasLimit, to, valueWei, Array.Empty<byte>());
+            var account = new Account(key.GetPrivateKey(), chainId);
+            var txInput = new TransactionInput
+            {
+                From = account.Address,
+                To = to,
+                Value = new HexBigInteger(valueWei),
+                Nonce = new HexBigInteger(nonce),
+                GasPrice = new HexBigInteger(gasPriceWei),
+                Gas = new HexBigInteger(gasLimit),
+                Data = Array.Empty<byte>()
+            };
+            return account.SignTransaction(txInput);
         }
 
         public async Task<string> SendEthAsync(string to, ulong valueWei, ulong gasPriceWei, ulong gasLimit, CancellationToken ct = default)
@@ -394,7 +406,7 @@ namespace Wasabi.Port.Policy.Ethereum
         {
             _gate.EnsureTrafficAllowed();
             SubmitResult sr = await RpcCallAsync<SubmitResult>("submit_tx", new object[] { hexTx }, ct).ConfigureAwait(false);
-            if (!sr.TxHash.IsNullOrEmpty())
+            if (!string.IsNullOrEmpty(sr.TxHash))
                 return sr.TxHash;
             throw new InvalidOperationException("Monero RPC rejected transaction submission.");
         }
@@ -579,7 +591,7 @@ namespace Wasabi.Port.Policy.Ethereum
             string meta = File.ReadAllText(walletFilePath);
             bool isHD = meta.Contains("\"isHD\":true");
             string encrypted = File.ReadAllText(walletFilePath + ".key");
-            if (encrypted.IsNullOrEmpty()) throw new InvalidOperationException("Wallet key file is empty.");
+            if (string.IsNullOrEmpty(encrypted)) throw new InvalidOperationException("Wallet key file is empty.");
             string dir = Path.GetDirectoryName(walletFilePath)!;
             string name = ExtractJson(meta, "name");
             string address = ExtractJson(meta, "address");
@@ -755,11 +767,21 @@ namespace Wasabi.Port.Policy.Ethereum
             ulong nonce = await _rpc.GetNonceAsync(EthereumKeys.ParsePrivateKey(fromPrivateKeyHex).GetPublicAddress(), ct).ConfigureAwait(false);
             string abi = "[{\"constant\":false,\"inputs\":[{\"name\":\"_to\",\"type\":\"address\"},{\"name\":\"_value\",\"type\":\"uint256\"}],\"name\":\"transfer\",\"outputs\":[{\"name\":\"success\",\"type\":\"bool\"}],\"type\":\"function\"}]";
             var contract = _rpc.Web3.Eth.GetContract(abi, _contractAddress);
-            string data = contract.GetFunction("transfer").EncodeToCallData(new object[] { to, amountAtomic });
+            string data = contract.GetFunction("transfer").GetData(new object[] { to, amountAtomic });
             EthECKey key = EthereumKeys.ParsePrivateKey(fromPrivateKeyHex);
-            ulong chainId = await _rpc.GetChainIdAsync(ct).ConfigureAwait(false);
-            var account = new Account(key.PrivateKey.ToHex(), key.GetPublicAddress());
-            string signed = account.SignTransaction(chainId, nonce, gasPriceWei, gasLimit, _contractAddress, 0, data);
+            BigInteger chainId = (BigInteger)(await _rpc.GetChainIdAsync(ct).ConfigureAwait(false));
+            var account = new Account(key.GetPrivateKey(), chainId);
+            var txInput = new TransactionInput
+            {
+                From = account.Address,
+                To = _contractAddress,
+                Value = new HexBigInteger(0),
+                Nonce = new HexBigInteger(nonce),
+                GasPrice = new HexBigInteger(gasPriceWei),
+                Gas = new HexBigInteger(gasLimit),
+                Data = data.HexToByteArray()
+            };
+            string signed = account.SignTransaction(txInput);
             return await _rpc.SendRawTransactionAsync(signed, ct).ConfigureAwait(false);
         }
     }
