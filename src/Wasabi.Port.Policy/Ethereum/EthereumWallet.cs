@@ -96,7 +96,7 @@ namespace Wasabi.Port.Policy.Ethereum
         public async Task<ulong> GetChainIdAsync(CancellationToken ct = default)
         {
             _gate.EnsureTrafficAllowed();
-            string result = await _web3.Client.SendRequestAsync<string>("eth_chainId", Array.Empty<object>(), ct).ConfigureAwait(false);
+            string result = await _web3.Client.SendRequestAsync<string>("eth_chainId", null, Array.Empty<object>()).ConfigureAwait(false);
             return Convert.ToUInt64(result, 16);
         }
 
