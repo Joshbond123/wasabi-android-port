@@ -22,6 +22,12 @@
   <ItemGroup>
     <ProjectReference Include="..\..\external\WalletWasabi\WalletWasabi\WalletWasabi.csproj" />
     <PackageReference Include="Nethereum.Web3" Version="7.0.0" />
+    <PackageReference Include="Nethereum.Accounts" Version="7.0.0" />
+    <PackageReference Include="Nethereum.Signer" Version="7.0.0" />
+    <PackageReference Include="Nethereum.RPC" Version="7.0.0" />
+    <PackageReference Include="Nethereum.ABI" Version="7.0.0" />
+    <PackageReference Include="Nethereum.Hex" Version="7.0.0" />
+    <PackageReference Include="Nethereum.Util" Version="7.0.0" />
   </ItemGroup>
 
 </Project>
