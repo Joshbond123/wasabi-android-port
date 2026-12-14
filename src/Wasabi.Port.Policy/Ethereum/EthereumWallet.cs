@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Nethereum.Accounts;
 using Nethereum.Accounts.Bip32;
+using Nethereum.Signer;
 
 using Nethereum.Hex.HexTypes;
 using Nethereum.RPC.Eth.DTOs;
